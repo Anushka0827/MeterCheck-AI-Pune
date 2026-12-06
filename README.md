@@ -54,11 +54,11 @@ Copy the complaint or open WhatsApp with the message pre-filled for the Pune RTO
 
 **Pune RTO WhatsApp:** [+91 82753 30101](https://wa.me/918275330101)
 
-### 5. Google Maps & Pune Route Distance Finder
+### 5. OpenStreetMap Route Picker (Uber-Style Pin & Search)
 
-- Enter Pickup & Drop locations (or tap **Use GPS**) to calculate driving distance and ETA automatically.
-- Uses **Google Maps Routes API v2** and **Places API (New)** when `GOOGLE_MAPS_API_KEY` is configured, with automatic OpenStreetMap Nominatim + OSRM fallback.
-- Displays an interactive route map preview and a direct **Open in Google Maps** directions link.
+- Search Pickup & Drop locations with live Pune/PCMC autocomplete suggestions, tap **Use GPS**, or **tap/drag pins directly on the interactive OpenStreetMap**.
+- Automatically calculates driving distance (km) and ETA via **OpenStreetMap Nominatim + OSRM** (free, open-source, no API key required; optionally supports `GOOGLE_MAPS_API_KEY` for Google Routes/Places).
+- Includes direct **OpenStreetMap** and **Google Maps** direction links.
 
 ### 6. Responsive Interface
 
@@ -192,11 +192,12 @@ Processes an uploaded meter photograph using the Gemini API.
 
 ---
 
-### Route & Places Lookup
+### Route, Places & Reverse Geocoding
 
-- `POST /api/route` — computes driving distance (km), duration, encoded polyline, and Google Maps directions URL.
+- `POST /api/route` — computes driving distance (km), duration, encoded polyline, OpenStreetMap URL, and Google Maps URL.
 - `GET /api/places?q=...` — returns Pune & PCMC place autocomplete suggestions.
-- Optional env var: `GOOGLE_MAPS_API_KEY` (falls back to OpenStreetMap Nominatim + OSRM when unset).
+- `GET /api/reverse?lat=...&lng=...` — resolves tapped/dragged map coordinates to readable Pune area names.
+- Uses **OpenStreetMap (Nominatim + OSRM + Leaflet)** by default (free, no key needed). Optional `GOOGLE_MAPS_API_KEY` switches backend routing/places to Google Maps Platform.
 
 ---
 

@@ -33,23 +33,38 @@ function getTodayAtTimeLocal(hour, minute) {
 }
 
 const DEFAULT_PUNE_SUGGESTIONS = [
-  'Pune Railway Station',
-  'Shivajinagar Metro Station',
-  'Swargate Bus Stand',
-  'Hinjewadi Phase 1',
-  'Hinjewadi Phase 2',
-  'Hinjewadi Phase 3',
-  'Hadapsar Gadital',
-  'Magarpatta City',
-  'Kharadi EON IT Park',
-  'Viman Nagar',
-  'Pune Airport (Lohegaon)',
-  'Kothrud Stand',
-  'Wakad Chowk',
-  'Baner Road',
-  'Katraj Chowk',
-  'PCMC Bhosari',
+  { label: 'Pune Railway Station', secondaryText: 'Agarkar Nagar, Pune', lat: 18.5289, lng: 73.8744 },
+  { label: 'Shivajinagar Metro Station', secondaryText: 'Shivajinagar, Pune', lat: 18.5314, lng: 73.8446 },
+  { label: 'Swargate Bus Stand', secondaryText: 'Swargate, Pune', lat: 18.5018, lng: 73.8636 },
+  { label: 'Hinjewadi Phase 1', secondaryText: 'Rajiv Gandhi Infotech Park, Pune', lat: 18.5913, lng: 73.7389 },
+  { label: 'Hinjewadi Phase 2', secondaryText: 'Infosys Circle, Hinjewadi, Pune', lat: 18.5973, lng: 73.7186 },
+  { label: 'Hinjewadi Phase 3', secondaryText: 'TCS / Tech Mahindra, Pune', lat: 18.5825, lng: 73.6889 },
+  { label: 'Hadapsar Gadital', secondaryText: 'Hadapsar, Pune', lat: 18.5089, lng: 73.9259 },
+  { label: 'Magarpatta City', secondaryText: 'Hadapsar, Pune', lat: 18.5158, lng: 73.9272 },
+  { label: 'Kharadi EON IT Park', secondaryText: 'Kharadi, Pune', lat: 18.5515, lng: 73.9498 },
+  { label: 'Viman Nagar', secondaryText: 'Phoenix Marketcity, Pune', lat: 18.5679, lng: 73.9143 },
+  { label: 'Pune Airport (Lohegaon)', secondaryText: 'Lohegaon, Pune', lat: 18.5821, lng: 73.9197 },
+  { label: 'Kothrud Stand', secondaryText: 'Paud Road, Kothrud, Pune', lat: 18.5074, lng: 73.8077 },
+  { label: 'Wakad Chowk', secondaryText: 'Wakad, Pimpri-Chinchwad', lat: 18.5987, lng: 73.7604 },
+  { label: 'Baner Road', secondaryText: 'Baner, Pune', lat: 18.559, lng: 73.7868 },
+  { label: 'Katraj Chowk', secondaryText: 'Katraj, Pune', lat: 18.4529, lng: 73.8652 },
+  { label: 'PCMC Bhosari', secondaryText: 'Bhosari, Pimpri-Chinchwad', lat: 18.6298, lng: 73.8477 },
 ];
+
+function buildOsmDirectionsLink(originCoords, destinationCoords) {
+  if (
+    originCoords &&
+    destinationCoords &&
+    Number.isFinite(originCoords.lat) &&
+    Number.isFinite(originCoords.lng) &&
+    Number.isFinite(destinationCoords.lat) &&
+    Number.isFinite(destinationCoords.lng)
+  ) {
+    const route = `${originCoords.lat.toFixed(5)},${originCoords.lng.toFixed(5)};${destinationCoords.lat.toFixed(5)},${destinationCoords.lng.toFixed(5)}`;
+    return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(route)}`;
+  }
+  return 'https://www.openstreetmap.org/?mlat=18.5204&mlon=73.8567#map=12/18.5204/73.8567';
+}
 
 function decodePolyline(encoded) {
   if (typeof encoded !== 'string' || encoded.length === 0) return [];
@@ -230,11 +245,15 @@ async function init() {
 
     pickup: document.getElementById('pickup-input'),
     drop: document.getElementById('drop-input'),
-    placesDatalist: document.getElementById('pune-places-list'),
+    pickupDropdown: document.getElementById('pickup-dropdown'),
+    dropDropdown: document.getElementById('drop-dropdown'),
+    pinModePickupBtn: document.getElementById('pin-mode-pickup'),
+    pinModeDropBtn: document.getElementById('pin-mode-drop'),
     useGpsBtn: document.getElementById('use-gps-btn'),
     swapRouteBtn: document.getElementById('swap-route-btn'),
     calcRouteBtn: document.getElementById('calc-route-btn'),
     routeStatus: document.getElementById('route-status'),
+    openOsmLink: document.getElementById('open-osm-link'),
     openGmapsLink: document.getElementById('open-gmaps-link'),
     routeMapWrap: document.getElementById('route-map-wrap'),
     routeMapEl: document.getElementById('route-map'),
@@ -621,129 +640,209 @@ async function init() {
       meter: '',
       route: 'Hinjewadi Phase 1 to Hadapsar Gadital',
     });
+    pickupCoords = { lat: 18.5913, lng: 73.7389 };
+    dropCoords = { lat: 18.5089, lng: 73.9259 };
     els.pickup.value = 'Hinjewadi Phase 1';
     els.drop.value = 'Hadapsar Gadital';
-    syncGoogleMapsLink();
+    syncExternalMapLinks();
     fetchAndApplyRoute();
     document.getElementById('ride-tester')?.scrollIntoView({ behavior: 'smooth' });
   });
 
-  // Google Maps / Pune Route Finder
+  // Uber-style OpenStreetMap Route Picker & Interactive Pin-Drop Map
   let leafletMap = null;
-  let routeLayerGroup = null;
-  let gpsOriginCoords = null;
-  let placeFetchTimer = null;
+  let routePolylineLayer = null;
+  let pickupMarker = null;
+  let dropMarker = null;
+  let pickupCoords = null;
+  let dropCoords = null;
+  let activePinMode = 'pickup';
 
-  function populatePlaceSuggestions(items) {
-    const unique = [];
-    const seen = new Set();
-    for (const item of items) {
-      const text = typeof item === 'string' ? item : item.label;
-      if (text && !seen.has(text.toLowerCase())) {
-        seen.add(text.toLowerCase());
-        unique.push(typeof item === 'string' ? { label: item, secondaryText: '' } : item);
-      }
-    }
-    els.placesDatalist.innerHTML = unique
-      .map((item) =>
-        item.secondaryText
-          ? `<option value="${item.label.replace(/"/g, '&quot;')}">${item.secondaryText}</option>`
-          : `<option value="${item.label.replace(/"/g, '&quot;')}"></option>`,
-      )
-      .join('');
+  function setPinMode(mode) {
+    activePinMode = mode === 'drop' ? 'drop' : 'pickup';
+    const isPickup = activePinMode === 'pickup';
+    els.pinModePickupBtn.classList.toggle('is-active', isPickup);
+    els.pinModePickupBtn.setAttribute('aria-pressed', String(isPickup));
+    els.pinModeDropBtn.classList.toggle('is-active', !isPickup);
+    els.pinModeDropBtn.setAttribute('aria-pressed', String(!isPickup));
   }
 
-  populatePlaceSuggestions(DEFAULT_PUNE_SUGGESTIONS);
-
-  function syncGoogleMapsLink() {
+  function syncExternalMapLinks() {
     const origin = els.pickup.value.trim() || 'Pune Railway Station';
     const dest = els.drop.value.trim() || 'Hinjewadi Phase 1';
-    els.openGmapsLink.href = buildGoogleMapsLink(origin, dest);
+    els.openGmapsLink.href = buildGoogleMapsLink(
+      pickupCoords ? `${pickupCoords.lat},${pickupCoords.lng}` : origin,
+      dropCoords ? `${dropCoords.lat},${dropCoords.lng}` : dest,
+    );
+    els.openOsmLink.href = buildOsmDirectionsLink(pickupCoords, dropCoords);
   }
 
-  function renderLeafletRouteMap(routeData) {
-    if (!window.L || !els.routeMapEl) return;
-    const points = decodePolyline(routeData.encodedPolyline || '');
-    const hasCoords =
-      points.length > 0 || (routeData.originCoords && routeData.destinationCoords);
-    if (!hasCoords) return;
+  function makePinIcon(letter, bgColor, borderColor) {
+    return window.L.divIcon({
+      className: 'custom-osm-pin',
+      html: `<div style="width:28px;height:28px;border-radius:50%;background:${bgColor};border:2.5px solid ${borderColor};color:#fff;font:700 13px/23px system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">${letter}</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+  }
 
-    els.routeMapWrap.hidden = false;
-    if (!leafletMap) {
-      leafletMap = window.L.map(els.routeMapEl, { zoomControl: true });
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(leafletMap);
-      routeLayerGroup = window.L.layerGroup().addTo(leafletMap);
+  async function reverseGeocodePin(lat, lng, target) {
+    try {
+      const res = await fetch(`/api/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
+      if (!res.ok) return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      const data = await res.json();
+      return data.label || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    } catch {
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    }
+  }
+
+  async function handlePinPlacement(target, lat, lng, { autoSwitchMode = false } = {}) {
+    const coords = { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
+    if (target === 'pickup') {
+      pickupCoords = coords;
+      els.pickup.value = `${coords.lat}, ${coords.lng}`;
+    } else {
+      dropCoords = coords;
+      els.drop.value = `${coords.lat}, ${coords.lng}`;
+    }
+    updateMapMarkers();
+    syncExternalMapLinks();
+
+    els.routeStatus.className = 'route-status';
+    els.routeStatus.textContent = `Resolving ${target} location on OpenStreetMap…`;
+
+    const label = await reverseGeocodePin(coords.lat, coords.lng, target);
+    if (target === 'pickup') {
+      els.pickup.value = label;
+      if (autoSwitchMode && !els.drop.value.trim()) {
+        setPinMode('drop');
+      }
+    } else {
+      els.drop.value = label;
+    }
+    syncExternalMapLinks();
+
+    if (els.pickup.value.trim() && els.drop.value.trim()) {
+      await fetchAndApplyRoute();
+    } else {
+      els.routeStatus.className = 'route-status is-ok';
+      els.routeStatus.textContent =
+        target === 'pickup'
+          ? `Pickup set (${label}). Now tap the map or search to set Drop.`
+          : `Drop set (${label}). Now set Pickup.`;
+    }
+  }
+
+  function updateMapMarkers(encodedPolyline = '') {
+    if (!leafletMap || !window.L) return;
+
+    if (pickupCoords) {
+      const popupEl = document.createElement('span');
+      popupEl.textContent = `Pickup: ${els.pickup.value.trim() || 'Start'}`;
+      if (!pickupMarker) {
+        pickupMarker = window.L.marker([pickupCoords.lat, pickupCoords.lng], {
+          draggable: true,
+          icon: makePinIcon('A', '#16a34a', '#14532d'),
+        }).addTo(leafletMap);
+        pickupMarker.on('dragend', () => {
+          const pos = pickupMarker.getLatLng();
+          handlePinPlacement('pickup', pos.lat, pos.lng);
+        });
+      } else {
+        pickupMarker.setLatLng([pickupCoords.lat, pickupCoords.lng]);
+      }
+      pickupMarker.bindPopup(popupEl);
+    } else if (pickupMarker) {
+      leafletMap.removeLayer(pickupMarker);
+      pickupMarker = null;
     }
 
-    routeLayerGroup.clearLayers();
-    let bounds;
+    if (dropCoords) {
+      const popupEl = document.createElement('span');
+      popupEl.textContent = `Drop: ${els.drop.value.trim() || 'End'}`;
+      if (!dropMarker) {
+        dropMarker = window.L.marker([dropCoords.lat, dropCoords.lng], {
+          draggable: true,
+          icon: makePinIcon('B', '#dc2626', '#7f1d1d'),
+        }).addTo(leafletMap);
+        dropMarker.on('dragend', () => {
+          const pos = dropMarker.getLatLng();
+          handlePinPlacement('drop', pos.lat, pos.lng);
+        });
+      } else {
+        dropMarker.setLatLng([dropCoords.lat, dropCoords.lng]);
+      }
+      dropMarker.bindPopup(popupEl);
+    } else if (dropMarker) {
+      leafletMap.removeLayer(dropMarker);
+      dropMarker = null;
+    }
 
+    if (routePolylineLayer) {
+      leafletMap.removeLayer(routePolylineLayer);
+      routePolylineLayer = null;
+    }
+
+    const points = decodePolyline(encodedPolyline || '');
     if (points.length > 1) {
-      const polyline = window.L.polyline(points, {
+      routePolylineLayer = window.L.polyline(points, {
         color: '#d97706',
         weight: 5,
-        opacity: 0.9,
-      }).addTo(routeLayerGroup);
-      bounds = polyline.getBounds();
-    }
-
-    if (routeData.originCoords) {
-      const originPopup = document.createElement('span');
-      originPopup.textContent = `Pickup: ${routeData.originLabel || 'Start'}`;
-      window.L.circleMarker([routeData.originCoords.lat, routeData.originCoords.lng], {
-        radius: 7,
-        color: '#14532d',
-        fillColor: '#22c55e',
-        fillOpacity: 1,
-        weight: 2,
-      })
-        .bindPopup(originPopup)
-        .addTo(routeLayerGroup);
-    }
-
-    if (routeData.destinationCoords) {
-      const destPopup = document.createElement('span');
-      destPopup.textContent = `Drop: ${routeData.destinationLabel || 'End'}`;
-      window.L.circleMarker([routeData.destinationCoords.lat, routeData.destinationCoords.lng], {
-        radius: 7,
-        color: '#7f1d1d',
-        fillColor: '#ef4444',
-        fillOpacity: 1,
-        weight: 2,
-      })
-        .bindPopup(destPopup)
-        .addTo(routeLayerGroup);
-    }
-
-    if (bounds) {
-      leafletMap.fitBounds(bounds, { padding: [24, 24] });
-    } else if (routeData.originCoords && routeData.destinationCoords) {
+        opacity: 0.92,
+      }).addTo(leafletMap);
+      leafletMap.fitBounds(routePolylineLayer.getBounds(), { padding: [28, 28] });
+    } else if (pickupCoords && dropCoords) {
       leafletMap.fitBounds(
         [
-          [routeData.originCoords.lat, routeData.originCoords.lng],
-          [routeData.destinationCoords.lat, routeData.destinationCoords.lng],
+          [pickupCoords.lat, pickupCoords.lng],
+          [dropCoords.lat, dropCoords.lng],
         ],
-        { padding: [24, 24] },
+        { padding: [28, 28] },
       );
+    } else if (pickupCoords) {
+      leafletMap.setView([pickupCoords.lat, pickupCoords.lng], 14);
+    } else if (dropCoords) {
+      leafletMap.setView([dropCoords.lat, dropCoords.lng], 14);
     }
-    setTimeout(() => leafletMap?.invalidateSize(), 60);
+  }
+
+  function initInteractiveOsmMap() {
+    if (!window.L || !els.routeMapEl || leafletMap) return;
+    leafletMap = window.L.map(els.routeMapEl, { zoomControl: true }).setView([18.5204, 73.8567], 12);
+    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(leafletMap);
+
+    leafletMap.on('click', (e) => {
+      handlePinPlacement(activePinMode, e.latlng.lat, e.latlng.lng, { autoSwitchMode: true });
+    });
+
+    if (pickupCoords || dropCoords) {
+      updateMapMarkers();
+    }
+    setTimeout(() => leafletMap?.invalidateSize(), 100);
+  }
+
+  if (window.L) {
+    initInteractiveOsmMap();
+  } else {
+    window.addEventListener('load', initInteractiveOsmMap, { once: true });
   }
 
   async function fetchAndApplyRoute() {
     const origin = els.pickup.value.trim();
     const destination = els.drop.value.trim();
-    if (!origin || !destination) {
+    if ((!origin && !pickupCoords) || (!destination && !dropCoords)) {
       els.routeStatus.className = 'route-status is-error';
-      els.routeStatus.textContent = 'Enter both pickup and drop locations.';
+      els.routeStatus.textContent = 'Select or pin both Pickup and Drop locations.';
       return;
     }
 
     els.calcRouteBtn.disabled = true;
     els.routeStatus.className = 'route-status';
-    els.routeStatus.textContent = 'Fetching route distance…';
+    els.routeStatus.textContent = 'Calculating driving route via OpenStreetMap…';
 
     try {
       const response = await fetch('/api/route', {
@@ -752,7 +851,8 @@ async function init() {
         body: JSON.stringify({
           origin,
           destination,
-          originCoords: gpsOriginCoords,
+          originCoords: pickupCoords,
+          destinationCoords: dropCoords,
         }),
       });
       const data = await response.json();
@@ -762,19 +862,22 @@ async function init() {
         return;
       }
 
+      if (data.originCoords) pickupCoords = data.originCoords;
+      if (data.destinationCoords) dropCoords = data.destinationCoords;
+
       els.distance.value = String(data.distanceKm);
       setFieldError(els.distance, els.distanceError, '');
       els.route.value = `${data.originLabel || origin} → ${data.destinationLabel || destination}`;
-      if (data.googleMapsUrl) {
-        els.openGmapsLink.href = data.googleMapsUrl;
-      }
+      if (data.googleMapsUrl) els.openGmapsLink.href = data.googleMapsUrl;
+      if (data.osmUrl) els.openOsmLink.href = data.osmUrl;
 
       const providerLabel =
-        data.provider === 'google-routes' ? 'Google Maps Routes' : 'OpenStreetMap Routing';
+        data.provider === 'google-routes' ? 'Google Maps Routes' : 'OpenStreetMap + OSRM';
       els.routeStatus.className = 'route-status is-ok';
       els.routeStatus.textContent = `${data.distanceKm} km • ~${data.durationText} (${providerLabel})`;
 
-      renderLeafletRouteMap(data);
+      initInteractiveOsmMap();
+      updateMapMarkers(data.encodedPolyline || '');
       render();
     } catch {
       els.routeStatus.className = 'route-status is-error';
@@ -784,43 +887,157 @@ async function init() {
     }
   }
 
-  function schedulePlaceLookup(query) {
-    clearTimeout(placeFetchTimer);
-    if (!query || query.trim().length < 2) {
-      populatePlaceSuggestions(DEFAULT_PUNE_SUGGESTIONS);
-      return;
+  // Uber-style interactive dropdowns for Pickup & Drop
+  function setupPlaceAutocomplete(inputEl, dropdownEl, target) {
+    let fetchTimer = null;
+    let items = [];
+    let highlightedIndex = -1;
+
+    function closeDropdown() {
+      dropdownEl.hidden = true;
+      inputEl.setAttribute('aria-expanded', 'false');
+      highlightedIndex = -1;
     }
-    placeFetchTimer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/places?q=${encodeURIComponent(query.trim())}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
-          populatePlaceSuggestions(data.suggestions);
-        }
-      } catch {
-        // Keep local Pune suggestions
+
+    function selectItem(item) {
+      inputEl.value = item.label;
+      const coords =
+        Number.isFinite(item.lat) && Number.isFinite(item.lng)
+          ? { lat: item.lat, lng: item.lng }
+          : null;
+      if (target === 'pickup') {
+        pickupCoords = coords;
+      } else {
+        dropCoords = coords;
       }
-    }, 260);
+      closeDropdown();
+      initInteractiveOsmMap();
+      updateMapMarkers();
+      syncExternalMapLinks();
+
+      if (els.pickup.value.trim() && els.drop.value.trim()) {
+        fetchAndApplyRoute();
+      } else if (target === 'pickup' && !els.drop.value.trim()) {
+        els.drop.focus();
+      }
+    }
+
+    function renderDropdown(list) {
+      items = list.slice(0, 6);
+      highlightedIndex = -1;
+      if (items.length === 0) {
+        closeDropdown();
+        return;
+      }
+
+      dropdownEl.innerHTML = '';
+      items.forEach((item, idx) => {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'place-option';
+        btn.dataset.index = String(idx);
+
+        const main = document.createElement('span');
+        main.className = 'place-option-main';
+        main.textContent = item.label;
+
+        const sub = document.createElement('span');
+        sub.className = 'place-option-sub';
+        sub.textContent = item.secondaryText || 'Pune / Pimpri-Chinchwad';
+
+        btn.append(main, sub);
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          selectItem(item);
+        });
+        li.appendChild(btn);
+        dropdownEl.appendChild(li);
+      });
+
+      dropdownEl.hidden = false;
+      inputEl.setAttribute('aria-expanded', 'true');
+    }
+
+    function filterLocal(q) {
+      const clean = q.trim().toLowerCase();
+      if (!clean) return DEFAULT_PUNE_SUGGESTIONS.slice(0, 6);
+      return DEFAULT_PUNE_SUGGESTIONS.filter(
+        (p) =>
+          p.label.toLowerCase().includes(clean) || p.secondaryText.toLowerCase().includes(clean),
+      ).slice(0, 6);
+    }
+
+    inputEl.addEventListener('focus', () => {
+      const local = filterLocal(inputEl.value);
+      renderDropdown(local);
+    });
+
+    inputEl.addEventListener('input', () => {
+      if (target === 'pickup') pickupCoords = null;
+      else dropCoords = null;
+      syncExternalMapLinks();
+
+      const q = inputEl.value.trim();
+      renderDropdown(filterLocal(q));
+
+      clearTimeout(fetchTimer);
+      if (q.length < 2) return;
+
+      fetchTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/places?q=${encodeURIComponent(q)}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data.suggestions) && data.suggestions.length > 0 && document.activeElement === inputEl) {
+            renderDropdown(data.suggestions);
+          }
+        } catch {
+          // Keep local Pune suggestions
+        }
+      }, 240);
+    });
+
+    inputEl.addEventListener('keydown', (e) => {
+      if (dropdownEl.hidden || items.length === 0) return;
+      const optionBtns = dropdownEl.querySelectorAll('.place-option');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        highlightedIndex = (highlightedIndex + 1) % items.length;
+        optionBtns.forEach((b, i) => b.classList.toggle('is-highlighted', i === highlightedIndex));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        highlightedIndex = (highlightedIndex - 1 + items.length) % items.length;
+        optionBtns.forEach((b, i) => b.classList.toggle('is-highlighted', i === highlightedIndex));
+      } else if (e.key === 'Enter' && highlightedIndex >= 0) {
+        e.preventDefault();
+        selectItem(items[highlightedIndex]);
+      } else if (e.key === 'Escape') {
+        closeDropdown();
+      }
+    });
+
+    inputEl.addEventListener('blur', () => {
+      setTimeout(closeDropdown, 140);
+    });
   }
 
-  els.pickup.addEventListener('input', () => {
-    gpsOriginCoords = null;
-    syncGoogleMapsLink();
-    schedulePlaceLookup(els.pickup.value);
-  });
+  setupPlaceAutocomplete(els.pickup, els.pickupDropdown, 'pickup');
+  setupPlaceAutocomplete(els.drop, els.dropDropdown, 'drop');
 
-  els.drop.addEventListener('input', () => {
-    syncGoogleMapsLink();
-    schedulePlaceLookup(els.drop.value);
-  });
+  els.pinModePickupBtn.addEventListener('click', () => setPinMode('pickup'));
+  els.pinModeDropBtn.addEventListener('click', () => setPinMode('drop'));
 
   els.swapRouteBtn.addEventListener('click', () => {
     const prevPickup = els.pickup.value;
+    const prevPickupCoords = pickupCoords;
     els.pickup.value = els.drop.value;
     els.drop.value = prevPickup;
-    gpsOriginCoords = null;
-    syncGoogleMapsLink();
+    pickupCoords = dropCoords;
+    dropCoords = prevPickupCoords;
+    syncExternalMapLinks();
+    updateMapMarkers();
     if (els.pickup.value.trim() && els.drop.value.trim()) {
       fetchAndApplyRoute();
     }
@@ -830,10 +1047,15 @@ async function init() {
 
   els.routePresetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      els.pickup.value = btn.dataset.origin || '';
-      els.drop.value = btn.dataset.dest || '';
-      gpsOriginCoords = null;
-      syncGoogleMapsLink();
+      const originLabel = btn.dataset.origin || '';
+      const destLabel = btn.dataset.dest || '';
+      const originHub = DEFAULT_PUNE_SUGGESTIONS.find((p) => p.label === originLabel);
+      const destHub = DEFAULT_PUNE_SUGGESTIONS.find((p) => p.label === destLabel);
+      pickupCoords = originHub ? { lat: originHub.lat, lng: originHub.lng } : null;
+      dropCoords = destHub ? { lat: destHub.lat, lng: destHub.lng } : null;
+      els.pickup.value = originLabel;
+      els.drop.value = destLabel;
+      syncExternalMapLinks();
       fetchAndApplyRoute();
     });
   });
@@ -848,26 +1070,20 @@ async function init() {
     els.routeStatus.textContent = 'Getting current GPS coordinates…';
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lng = Number(pos.coords.longitude.toFixed(5));
-        gpsOriginCoords = { lat, lng };
-        els.pickup.value = `${lat}, ${lng}`;
-        syncGoogleMapsLink();
-        els.routeStatus.className = 'route-status is-ok';
-        els.routeStatus.textContent = 'GPS pickup set. Enter drop location and click Get route distance.';
-        if (els.drop.value.trim()) {
-          fetchAndApplyRoute();
-        }
+        initInteractiveOsmMap();
+        handlePinPlacement('pickup', pos.coords.latitude, pos.coords.longitude, {
+          autoSwitchMode: true,
+        });
       },
       () => {
         els.routeStatus.className = 'route-status is-error';
-        els.routeStatus.textContent = 'Location permission denied. Type your pickup area instead.';
+        els.routeStatus.textContent = 'Location permission denied. Search or tap the map instead.';
       },
       { enableHighAccuracy: true, timeout: 8000 },
     );
   });
 
-  syncGoogleMapsLink();
+  syncExternalMapLinks();
 
   els.presetDemoBtn.addEventListener('click', () => {
     applyPreset({
@@ -916,11 +1132,14 @@ async function init() {
     els.route.value = '';
     els.pickup.value = '';
     els.drop.value = '';
-    gpsOriginCoords = null;
-    els.routeStatus.textContent = '';
+    pickupCoords = null;
+    dropCoords = null;
+    setPinMode('pickup');
+    updateMapMarkers();
+    els.routeStatus.textContent =
+      'Search a location above or tap the map to drop Pickup & Drop pins (drag pins to adjust).';
     els.routeStatus.className = 'route-status';
-    els.routeMapWrap.hidden = true;
-    syncGoogleMapsLink();
+    syncExternalMapLinks();
     setFieldError(els.distance, els.distanceError, '');
     setFieldError(els.asked, els.askedError, '');
     setFieldError(els.meter, els.meterError, '');

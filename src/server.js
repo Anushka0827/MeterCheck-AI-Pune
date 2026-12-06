@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
-import { computeDrivingRoute, searchPlaces } from '../lib/maps-service.js';
+import { computeDrivingRoute, reverseGeocodeCoords, searchPlaces } from '../lib/maps-service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,6 +133,24 @@ export function createAppServer({
       } catch {
         sendJson(res, 200, { provider: 'local', suggestions: [] });
       }
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/reverse') {
+      const clientIp = getClientIp(req);
+      const limitCheck = mapsRateLimiter.consume(clientIp);
+      if (!limitCheck.allowed) {
+        sendJson(res, 429, { error: 'Too many location lookups. Please slow down.' });
+        return;
+      }
+      const lat = Number(requestUrl.searchParams.get('lat'));
+      const lng = Number(requestUrl.searchParams.get('lng'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+        sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
+        return;
+      }
+      const resolved = await reverseGeocodeCoords({ lat, lng, fetchFn });
+      sendJson(res, 200, resolved, { 'Cache-Control': 'public, max-age=300' });
       return;
     }
 

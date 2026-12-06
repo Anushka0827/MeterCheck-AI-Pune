@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGoogleMapsDirectionsUrl,
+  buildOsmDirectionsUrl,
   computeDrivingRoute,
   decodePolyline,
+  reverseGeocodeCoords,
   searchPlaces,
 } from '../lib/maps-service.js';
 import { createRouteHandler } from '../api/route.js';
 import { createPlacesHandler } from '../api/places.js';
+import { createReverseHandler } from '../api/reverse.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 
 function createMockRes() {
@@ -199,4 +202,38 @@ test('Vercel /api/route and /api/places handlers validate and rate-limit', async
   await placesHandler({ method: 'GET', url: '/api/places?q=Swargate' }, placesRes);
   assert.equal(placesRes.statusCode, 200);
   assert.ok(placesRes.json().suggestions.length > 0);
+});
+
+test('buildOsmDirectionsUrl, reverseGeocodeCoords, and /api/reverse work cleanly', async () => {
+  const osmUrl = buildOsmDirectionsUrl({
+    originCoords: { lat: 18.5913, lng: 73.7389 },
+    destinationCoords: { lat: 18.5089, lng: 73.9259 },
+  });
+  assert.ok(osmUrl.startsWith('https://www.openstreetmap.org/directions?engine=fossgis_osrm_car'));
+
+  // Near known Pune landmark returns hub name without external HTTP call
+  const nearby = await reverseGeocodeCoords({
+    lat: 18.529,
+    lng: 73.8745,
+    fetchFn: async () => {
+      throw new Error('Should not call Nominatim when within known hub');
+    },
+  });
+  assert.equal(nearby.label, 'Pune Railway Station');
+
+  // Remote point calls Nominatim reverse
+  const reverseHandler = createReverseHandler({
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          name: 'FC Road',
+          address: { road: 'Fergusson College Road', suburb: 'Shivajinagar' },
+        }),
+        { status: 200 },
+      ),
+  });
+  const revRes = createMockRes();
+  await reverseHandler({ method: 'GET', url: '/api/reverse?lat=18.5210&lng=73.8415' }, revRes);
+  assert.equal(revRes.statusCode, 200);
+  assert.equal(revRes.json().label, 'FC Road, Shivajinagar');
 });

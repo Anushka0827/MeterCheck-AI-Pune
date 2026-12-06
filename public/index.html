@@ -226,22 +226,33 @@
             </div>
 
             <form id="ride-form" novalidate>
-              <!-- Google Maps & Pune Route Distance Finder -->
+              <!-- Uber-style OpenStreetMap Route Picker -->
               <div class="route-finder-box">
                 <div class="route-finder-head">
                   <div class="meter-title-group">
-                    <h4 class="subsection-title">Route &amp; Google Maps</h4>
-                    <span class="optional-tag">Auto distance</span>
+                    <h4 class="subsection-title">Pune Route Picker (OpenStreetMap)</h4>
+                    <span class="optional-tag">Free • No key</span>
                   </div>
-                  <a
-                    id="open-gmaps-link"
-                    href="https://www.google.com/maps/dir/?api=1&origin=Hinjewadi+Phase+1,Pune&destination=Hadapsar+Gadital,Pune&travelmode=driving"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="gmaps-link"
-                  >
-                    Open in Google Maps ↗
-                  </a>
+                  <div class="map-ext-links">
+                    <a
+                      id="open-osm-link"
+                      href="https://www.openstreetmap.org/?mlat=18.5204&mlon=73.8567#map=12/18.5204/73.8567"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="gmaps-link"
+                    >
+                      OpenStreetMap ↗
+                    </a>
+                    <a
+                      id="open-gmaps-link"
+                      href="https://www.google.com/maps/dir/?api=1&origin=Pune+Railway+Station&destination=Hinjewadi+Phase+1&travelmode=driving"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="gmaps-link gmaps-link-muted"
+                    >
+                      Google Maps ↗
+                    </a>
+                  </div>
                 </div>
 
                 <div class="route-presets" aria-label="Quick Pune routes">
@@ -257,19 +268,26 @@
                 </div>
 
                 <div class="route-inputs-grid">
-                  <div class="field">
+                  <div class="field autocomplete-field">
                     <div class="label-with-action">
-                      <label for="pickup-input">Pickup</label>
+                      <label for="pickup-input">
+                        <span class="pin-dot pin-dot-pickup" aria-hidden="true"></span>
+                        Pickup
+                      </label>
                       <button id="use-gps-btn" type="button" class="inline-action-btn">Use GPS</button>
                     </div>
                     <input
                       id="pickup-input"
                       name="pickup"
                       type="text"
-                      list="pune-places-list"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="pickup-dropdown"
                       autocomplete="off"
-                      placeholder="e.g. Shivajinagar Metro"
+                      placeholder="Search Pune pickup or tap map"
                     />
+                    <ul id="pickup-dropdown" class="places-dropdown" role="listbox" aria-label="Pickup suggestions" hidden></ul>
                   </div>
 
                   <button
@@ -278,32 +296,50 @@
                     class="swap-btn"
                     aria-label="Swap pickup and drop locations"
                     title="Swap pickup and drop"
-                  >⇄</button>
+                  >⇅</button>
 
-                  <div class="field">
-                    <label for="drop-input">Drop</label>
+                  <div class="field autocomplete-field">
+                    <label for="drop-input">
+                      <span class="pin-dot pin-dot-drop" aria-hidden="true"></span>
+                      Drop
+                    </label>
                     <input
                       id="drop-input"
                       name="drop"
                       type="text"
-                      list="pune-places-list"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="drop-dropdown"
                       autocomplete="off"
-                      placeholder="e.g. Hinjewadi Phase 1"
+                      placeholder="Search Pune drop or tap map"
                     />
+                    <ul id="drop-dropdown" class="places-dropdown" role="listbox" aria-label="Drop suggestions" hidden></ul>
                   </div>
                 </div>
 
-                <datalist id="pune-places-list"></datalist>
-
-                <div class="route-actions-row">
+                <div class="map-toolbar">
+                  <div class="pin-mode-group" role="group" aria-label="Choose which pin map clicks place">
+                    <button id="pin-mode-pickup" type="button" class="btn-chip is-active" aria-pressed="true">
+                      <span class="pin-dot pin-dot-pickup" aria-hidden="true"></span>
+                      Tap map: Pickup
+                    </button>
+                    <button id="pin-mode-drop" type="button" class="btn-chip" aria-pressed="false">
+                      <span class="pin-dot pin-dot-drop" aria-hidden="true"></span>
+                      Tap map: Drop
+                    </button>
+                  </div>
                   <button id="calc-route-btn" type="button" class="btn btn-secondary btn-sm">
-                    Get route distance
+                    Recalculate
                   </button>
-                  <div id="route-status" class="route-status" aria-live="polite"></div>
                 </div>
 
-                <div id="route-map-wrap" class="route-map-wrap" hidden>
-                  <div id="route-map" class="route-map" aria-label="Driving route map preview"></div>
+                <div id="route-map-wrap" class="route-map-wrap">
+                  <div id="route-map" class="route-map" aria-label="Interactive OpenStreetMap Pune route selector"></div>
+                </div>
+
+                <div id="route-status" class="route-status" aria-live="polite">
+                  Search a location above or tap the map to drop Pickup &amp; Drop pins (drag pins to adjust).
                 </div>
               </div>
 
