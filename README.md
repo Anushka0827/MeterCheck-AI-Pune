@@ -1,8 +1,9 @@
-MeterCheck Pune
 
-Know your fare. Check your meter. Travel with confidence.
+# MeterCheck Pune
 
-<escape>[</escape>Live Demo: https://meter-check-coral.vercel.app/<escape>]</escape>(https://meter-check-coral.vercel.app/)
+**Know your fare. Check your meter. Travel with confidence.**
+
+**Live Demo:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
 
 MeterCheck Pune is a mobile-first auto-rickshaw fare verification tool for Pune and Pimpri-Chinchwad. It helps passengers check whether an auto-rickshaw meter reading matches the applicable fare, identify potential overcharging, and prepare complaints for the Pune RTO.
 
@@ -10,25 +11,25 @@ Featuring Gemini Vision-powered meter OCR, a tariff-based fare calculator, and a
 
 ---
 
-Features
+## Features
 
-1. Instant Fare Verification
+### 1. Instant Fare Verification
 
 - Calculate expected auto-rickshaw fares using the applicable Pune RTO tariff.
 - Supports Pune and Pimpri-Chinchwad fare rules.
 - Includes night surcharges and applicable luggage charges.
 - Displays a clearly labeled 10% route-detour allowance as a rule of thumb, not a legal provision.
 
-2. Gemini Vision Meter OCR
+### 2. Gemini Vision Meter OCR
 
 - Upload a photograph of an auto-rickshaw meter.
 - Gemini Vision extracts the displayed fare.
-- Returns structured JSON containing "fare", "confidence", and "note".
+- Returns structured JSON containing `fare`, `confidence`, and `note`.
 - Prompts users to manually verify the extracted reading.
 - Server-side API integration with rate limiting.
 - No meter photographs are stored.
 
-3. Unrecalibrated Meter Awareness
+### 3. Unrecalibrated Meter Awareness
 
 Distinguishes between:
 
@@ -36,7 +37,7 @@ Distinguishes between:
 - Potentially fast meters.
 - Driver-over-meter demands.
 
-4. RTO WhatsApp Complaint Generator
+### 4. RTO WhatsApp Complaint Generator
 
 Generate an editable complaint containing:
 
@@ -51,9 +52,9 @@ Generate an editable complaint containing:
 
 Copy the complaint or open WhatsApp with the message pre-filled for the Pune RTO.
 
-Pune RTO WhatsApp: "+91 82753 30101" (https://wa.me/918275330101)
+**Pune RTO WhatsApp:** [+91 82753 30101](https://wa.me/918275330101)
 
-5. Responsive Interface
+### 5. Responsive Interface
 
 - Mobile-first design
 - Light and dark themes
@@ -62,32 +63,33 @@ Pune RTO WhatsApp: "+91 82753 30101" (https://wa.me/918275330101)
 
 ---
 
-Pune Auto-Rickshaw Tariff
+## Pune Auto-Rickshaw Tariff
 
-Effective: 1 September 2026
+**Effective: 1 September 2026**
 
-Fare component| Applicable rate
-First 1.5 km| ₹30
-Every additional km| ₹20/km
-Night surcharge (inside city limits)| +25%
-Night surcharge (outside municipal limits)| +40%
-Eligible luggage| ₹3 per piece
+| Fare Component | Applicable Rate |
+|---|---:|
+| First 1.5 km | ₹30 |
+| Every additional km | ₹20/km |
+| Night surcharge (inside city limits) | +25% |
+| Night surcharge (outside municipal limits) | +40% |
+| Eligible luggage | ₹3 per piece |
 
-Night surcharge timings:
+**Night surcharge timings:**
 
 - Inside city limits: Midnight to 5:00 AM.
 - Outside municipal limits: 11:00 PM to 5:00 AM.
 
 The additional 10% route allowance is an estimation guideline, not an official tariff provision.
 
-Tariff configuration:
+**Tariff configuration:**
 
-- "config/tariff.json"
-- "public/js/tariff-engine.js"
+- `config/tariff.json`
+- `public/js/tariff-engine.js`
 
 ---
 
-How It Works
+## How It Works
 
 1. Enter your journey details.
 2. Calculate the expected fare.
@@ -97,100 +99,118 @@ How It Works
 
 ---
 
-Technology Stack
+## Technology Stack
 
-- Backend: Node.js
-- AI / OCR: Google Gemini API
-- Frontend: HTML, CSS, JavaScript
-- Deployment: Vercel
+- **Backend:** Node.js
+- **AI / OCR:** Google Gemini API
+- **Frontend:** HTML, CSS, JavaScript
+- **Deployment:** Vercel
 
 ---
 
-Getting Started
+## Getting Started
 
-Prerequisites
+### Prerequisites
 
 - Node.js
 - npm
 - Gemini API key (optional; required only for meter OCR)
 
-1. Clone the repository
+### 1. Clone the Repository
 
+```bash
 git clone <YOUR_REPOSITORY_URL>
 cd metercheck-pune
+```
 
-2. Install dependencies
+### 2. Install Dependencies
 
+```bash
 npm install
+```
 
-3. Configure environment variables
+### 3. Configure Environment Variables
 
-Create a ".env" file using the example:
+Create a `.env` file using the example:
 
+```bash
 cp .env.example .env
+```
 
 Add your Gemini API key:
 
+```env
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-2.5-flash
+```
 
-4. Run locally
+### 4. Run Locally
 
+```bash
 node --env-file=.env src/server.js
+```
 
 Or:
 
+```bash
 npm start
+```
 
-Note: Fare calculation and complaint generation work without a Gemini API key. Meter OCR requires "GEMINI_API_KEY".
+**Note:** Fare calculation and complaint generation work without a Gemini API key. Meter OCR requires `GEMINI_API_KEY`.
 
-5. Open the application
+### 5. Open the Application
 
-Visit "http://localhost:8080".
+Visit:
+
+`http://localhost:8080`
 
 ---
 
-API Reference
+## API Reference
 
-Meter OCR
+### Meter OCR
 
-"POST /api/ocr-meter"
+`POST /api/ocr-meter`
 
 Processes an uploaded meter photograph using the Gemini API.
 
-Response format:
+**Response format:**
 
+```json
 {
   "fare": 85,
   "confidence": 0.96,
   "note": "Meter reading extracted. Please verify manually."
 }
+```
 
 ---
 
-Running Tests
+## Running Tests
 
+```bash
 npm test
+```
 
 ---
 
-Deployment – Vercel
+## Deployment – Vercel
 
 MeterCheck Pune is deployed on Vercel.
 
-Live Application: https://meter-check-coral.vercel.app/
+**Live Application:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
 
 To deploy your own instance:
 
-1. Import the project repository into "Vercel" (https://vercel.com/).
+1. Import the project repository into [Vercel](https://vercel.com/).
 2. Configure the required environment variables in Project Settings.
-3. Add "GEMINI_API_KEY" and "GEMINI_MODEL" for meter OCR.
+3. Add `GEMINI_API_KEY` and `GEMINI_MODEL` for meter OCR.
 4. Deploy the project.
 5. Verify the application and OCR API endpoint.
 
 ---
 
-Privacy & Security
+## Privacy & Security
 
 - Gemini API requests are handled server-side.
 - Meter photographs are not stored.
@@ -200,7 +220,7 @@ Privacy & Security
 
 ---
 
-Disclaimer
+## Disclaimer
 
 MeterCheck Pune is an informational fare-checking tool. OCR results and fare calculations should be independently verified.
 
@@ -210,4 +230,4 @@ Always refer to applicable official Pune RTO tariff notifications for authoritat
 
 ---
 
-Built to make everyday auto-rickshaw journeys in Pune more transparent.
+**Built to make everyday auto-rickshaw journeys in Pune more transparent.**
