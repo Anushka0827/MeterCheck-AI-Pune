@@ -18,7 +18,7 @@ Instant Pune & Pimpri-Chinchwad auto-rickshaw fare checker (effective **1 Sep 20
 ```bash
 cp .env.example .env
 # Add your GEMINI_API_KEY to .env for meter photo OCR
-node --env-file=.env server.js
+node --env-file=.env src/server.js
 ```
 
 Or without `.env` (fare checker and complaint generator work without an API key; OCR requires `GEMINI_API_KEY`):

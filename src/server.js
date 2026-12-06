@@ -2,13 +2,13 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { SlidingWindowRateLimiter } from './lib/rate-limiter.js';
-import { readMeterWithGemini, validateOcrPayload } from './lib/gemini-ocr.js';
+import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
+import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PUBLIC_DIR = path.resolve(__dirname, 'public');
-const CONFIG_PATH = path.resolve(__dirname, 'config', 'tariff.json');
+const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+const CONFIG_PATH = path.resolve(__dirname, '..', 'config', 'tariff.json');
 
 const MAX_BODY_BYTES = 7 * 1024 * 1024; // ~7 MB JSON wrapper for up to 5 MB binary image
 

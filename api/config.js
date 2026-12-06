@@ -1,8 +1,9 @@
-import fs from 'node:fs/promises';
+import { createRequire } from 'node:module';
 
-const CONFIG_URL = new URL('../config/tariff.json', import.meta.url);
+const require = createRequire(import.meta.url);
+const tariffConfig = require('../config/tariff.json');
 
-export default async function handler(req, res) {
+export default function handler(req, res) {
   if (req.method !== 'GET') {
     res.statusCode = 405;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -10,9 +11,8 @@ export default async function handler(req, res) {
     return;
   }
 
-  const raw = await fs.readFile(CONFIG_URL, 'utf8');
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=300');
-  res.end(raw);
+  res.end(JSON.stringify(tariffConfig));
 }

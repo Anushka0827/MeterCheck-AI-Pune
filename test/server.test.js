@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAppServer, loadTariffConfig } from '../server.js';
+import { createAppServer, loadTariffConfig } from '../src/server.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import healthHandler from '../api/health.js';
 import configHandler from '../api/config.js';
