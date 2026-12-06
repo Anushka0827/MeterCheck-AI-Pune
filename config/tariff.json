@@ -1,0 +1,64 @@
+{
+  "effectiveDate": "2026-09-01",
+  "tariffCardValidUntil": "2027-02-28",
+  "jurisdiction": "Pune & Pimpri-Chinchwad RTO",
+  "scope": "auto-rickshaws",
+  "baseFare": {
+    "firstKm": 1.5,
+    "minimumRupees": 30,
+    "extraPerKmRupees": 20
+  },
+  "nightSurcharge": {
+    "urban": {
+      "label": "Inside city limits (PMC / PCMC)",
+      "factor": 1.25,
+      "percent": 25,
+      "startHour": 0,
+      "endHour": 5,
+      "windowLabel": "Midnight to 5:00 am",
+      "note": "Aug 2026 drafts mentioned 20%; enacted rules from 1 Sep 2026 specify 25%."
+    },
+    "rural": {
+      "label": "Outside municipal limits",
+      "factor": 1.4,
+      "percent": 40,
+      "startHour": 23,
+      "endHour": 5,
+      "windowLabel": "11:00 pm to 5:00 am"
+    }
+  },
+  "luggage": {
+    "perPieceRupees": 3,
+    "minDimensionsCm": "60×40 cm"
+  },
+  "appRules": {
+    "fairRouteMarginRatio": 1.1,
+    "fairRouteMarginPercent": 10,
+    "withinTariffToleranceRupees": 2,
+    "aboveTariffMaxRatio": 1.15,
+    "meterCalibratedToleranceRupees": 3,
+    "meterAskMismatchToleranceRupees": 2
+  },
+  "rto": {
+    "whatsappNumber": "918275330101",
+    "displayPhone": "8275330101",
+    "whatsappConfirmNote": "RTO WhatsApp number 8275330101 appears in several news reports; confirm on the Pune RTO official site before sending.",
+    "enforcementStat": {
+      "checked": 4896,
+      "guilty": 1877,
+      "licencesSuspended": 105,
+      "period": "Apr–Dec 2025",
+      "source": "Free Press Journal"
+    },
+    "whatsappComplaintsYearly": {
+      "count": 653,
+      "period": "Apr 2025–Mar 2026"
+    }
+  },
+  "sources": [
+    "Pune Pulse (3 Sep 2026)",
+    "Maharashtra Mirror",
+    "puneri.news",
+    "Free Press Journal"
+  ]
+}
