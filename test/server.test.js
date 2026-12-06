@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAppServer, loadTariffConfig } from '../server.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
+import healthHandler from '../api/health.js';
+import configHandler from '../api/config.js';
+import { createOcrHandler } from '../api/ocr-meter.js';
 
 const SAMPLE_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -206,4 +209,64 @@ test('POST /api/ocr-meter enforces per-IP rate limiting', async () => {
   } finally {
     server.close();
   }
+});
+
+function createMockRes() {
+  const headers = {};
+  let body = '';
+  return {
+    statusCode: 200,
+    headers,
+    setHeader(k, v) {
+      headers[k.toLowerCase()] = v;
+    },
+    end(chunk) {
+      if (chunk) body += chunk;
+    },
+    json() {
+      return JSON.parse(body);
+    },
+  };
+}
+
+test('Vercel serverless handlers (/api/health, /api/config, /api/ocr-meter) work cleanly', async () => {
+  const healthRes = createMockRes();
+  healthHandler({ method: 'GET' }, healthRes);
+  assert.equal(healthRes.statusCode, 200);
+  assert.equal(healthRes.json().ok, true);
+
+  const configRes = createMockRes();
+  await configHandler({ method: 'GET' }, configRes);
+  assert.equal(configRes.statusCode, 200);
+  assert.equal(configRes.json().effectiveDate, '2026-09-01');
+
+  const ocrHandler = createOcrHandler({
+    apiKey: 'vercel-test-key',
+    fetchFn: async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: JSON.stringify({ fare: 136, confidence: 'high', note: 'Clear' }) }],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    rateLimiter: new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 5 }),
+  });
+
+  const ocrRes = createMockRes();
+  await ocrHandler(
+    {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.10' },
+      body: { imageBase64: SAMPLE_PNG_BASE64, mimeType: 'image/png' },
+    },
+    ocrRes,
+  );
+  assert.equal(ocrRes.statusCode, 200);
+  assert.equal(ocrRes.json().fare, 136);
 });
