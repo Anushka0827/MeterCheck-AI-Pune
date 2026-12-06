@@ -32,6 +32,69 @@ function getTodayAtTimeLocal(hour, minute) {
   return formatDateTimeLocal(now);
 }
 
+const DEFAULT_PUNE_SUGGESTIONS = [
+  'Pune Railway Station',
+  'Shivajinagar Metro Station',
+  'Swargate Bus Stand',
+  'Hinjewadi Phase 1',
+  'Hinjewadi Phase 2',
+  'Hinjewadi Phase 3',
+  'Hadapsar Gadital',
+  'Magarpatta City',
+  'Kharadi EON IT Park',
+  'Viman Nagar',
+  'Pune Airport (Lohegaon)',
+  'Kothrud Stand',
+  'Wakad Chowk',
+  'Baner Road',
+  'Katraj Chowk',
+  'PCMC Bhosari',
+];
+
+function decodePolyline(encoded) {
+  if (typeof encoded !== 'string' || encoded.length === 0) return [];
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+
+  while (index < encoded.length) {
+    let shift = 0;
+    let result = 0;
+    let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    const deltaLat = result & 1 ? ~(result >> 1) : result >> 1;
+    lat += deltaLat;
+
+    shift = 0;
+    result = 0;
+    do {
+      if (index >= encoded.length) break;
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    const deltaLng = result & 1 ? ~(result >> 1) : result >> 1;
+    lng += deltaLng;
+
+    points.push([lat / 1e5, lng / 1e5]);
+  }
+  return points;
+}
+
+function buildGoogleMapsLink(origin, destination) {
+  const url = new URL('https://www.google.com/maps/dir/');
+  url.searchParams.set('api', '1');
+  if (origin) url.searchParams.set('origin', origin);
+  if (destination) url.searchParams.set('destination', destination);
+  url.searchParams.set('travelmode', 'driving');
+  return url.toString();
+}
+
 /**
  * Resize an uploaded meter image client-side (max 1600px on longest side)
  * so phone camera uploads stay fast and well under the 5 MB limit.
@@ -164,6 +227,18 @@ async function init() {
     presetNightBtn: document.getElementById('preset-night-btn'),
     presetOldMeterBtn: document.getElementById('preset-old-meter-btn'),
     clearFormBtn: document.getElementById('clear-form-btn'),
+
+    pickup: document.getElementById('pickup-input'),
+    drop: document.getElementById('drop-input'),
+    placesDatalist: document.getElementById('pune-places-list'),
+    useGpsBtn: document.getElementById('use-gps-btn'),
+    swapRouteBtn: document.getElementById('swap-route-btn'),
+    calcRouteBtn: document.getElementById('calc-route-btn'),
+    routeStatus: document.getElementById('route-status'),
+    openGmapsLink: document.getElementById('open-gmaps-link'),
+    routeMapWrap: document.getElementById('route-map-wrap'),
+    routeMapEl: document.getElementById('route-map'),
+    routePresetBtns: document.querySelectorAll('.route-preset-btn'),
 
     ocrDropzone: document.getElementById('ocr-dropzone'),
     trySampleMeterBtn: document.getElementById('try-sample-meter-btn'),
@@ -544,10 +619,255 @@ async function init() {
       zone: 'urban',
       bags: 0,
       meter: '',
-      route: 'Hinjewadi to Hadapsar',
+      route: 'Hinjewadi Phase 1 to Hadapsar Gadital',
     });
+    els.pickup.value = 'Hinjewadi Phase 1';
+    els.drop.value = 'Hadapsar Gadital';
+    syncGoogleMapsLink();
+    fetchAndApplyRoute();
     document.getElementById('ride-tester')?.scrollIntoView({ behavior: 'smooth' });
   });
+
+  // Google Maps / Pune Route Finder
+  let leafletMap = null;
+  let routeLayerGroup = null;
+  let gpsOriginCoords = null;
+  let placeFetchTimer = null;
+
+  function populatePlaceSuggestions(items) {
+    const unique = [];
+    const seen = new Set();
+    for (const item of items) {
+      const text = typeof item === 'string' ? item : item.label;
+      if (text && !seen.has(text.toLowerCase())) {
+        seen.add(text.toLowerCase());
+        unique.push(typeof item === 'string' ? { label: item, secondaryText: '' } : item);
+      }
+    }
+    els.placesDatalist.innerHTML = unique
+      .map((item) =>
+        item.secondaryText
+          ? `<option value="${item.label.replace(/"/g, '&quot;')}">${item.secondaryText}</option>`
+          : `<option value="${item.label.replace(/"/g, '&quot;')}"></option>`,
+      )
+      .join('');
+  }
+
+  populatePlaceSuggestions(DEFAULT_PUNE_SUGGESTIONS);
+
+  function syncGoogleMapsLink() {
+    const origin = els.pickup.value.trim() || 'Pune Railway Station';
+    const dest = els.drop.value.trim() || 'Hinjewadi Phase 1';
+    els.openGmapsLink.href = buildGoogleMapsLink(origin, dest);
+  }
+
+  function renderLeafletRouteMap(routeData) {
+    if (!window.L || !els.routeMapEl) return;
+    const points = decodePolyline(routeData.encodedPolyline || '');
+    const hasCoords =
+      points.length > 0 || (routeData.originCoords && routeData.destinationCoords);
+    if (!hasCoords) return;
+
+    els.routeMapWrap.hidden = false;
+    if (!leafletMap) {
+      leafletMap = window.L.map(els.routeMapEl, { zoomControl: true });
+      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(leafletMap);
+      routeLayerGroup = window.L.layerGroup().addTo(leafletMap);
+    }
+
+    routeLayerGroup.clearLayers();
+    let bounds;
+
+    if (points.length > 1) {
+      const polyline = window.L.polyline(points, {
+        color: '#d97706',
+        weight: 5,
+        opacity: 0.9,
+      }).addTo(routeLayerGroup);
+      bounds = polyline.getBounds();
+    }
+
+    if (routeData.originCoords) {
+      const originPopup = document.createElement('span');
+      originPopup.textContent = `Pickup: ${routeData.originLabel || 'Start'}`;
+      window.L.circleMarker([routeData.originCoords.lat, routeData.originCoords.lng], {
+        radius: 7,
+        color: '#14532d',
+        fillColor: '#22c55e',
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindPopup(originPopup)
+        .addTo(routeLayerGroup);
+    }
+
+    if (routeData.destinationCoords) {
+      const destPopup = document.createElement('span');
+      destPopup.textContent = `Drop: ${routeData.destinationLabel || 'End'}`;
+      window.L.circleMarker([routeData.destinationCoords.lat, routeData.destinationCoords.lng], {
+        radius: 7,
+        color: '#7f1d1d',
+        fillColor: '#ef4444',
+        fillOpacity: 1,
+        weight: 2,
+      })
+        .bindPopup(destPopup)
+        .addTo(routeLayerGroup);
+    }
+
+    if (bounds) {
+      leafletMap.fitBounds(bounds, { padding: [24, 24] });
+    } else if (routeData.originCoords && routeData.destinationCoords) {
+      leafletMap.fitBounds(
+        [
+          [routeData.originCoords.lat, routeData.originCoords.lng],
+          [routeData.destinationCoords.lat, routeData.destinationCoords.lng],
+        ],
+        { padding: [24, 24] },
+      );
+    }
+    setTimeout(() => leafletMap?.invalidateSize(), 60);
+  }
+
+  async function fetchAndApplyRoute() {
+    const origin = els.pickup.value.trim();
+    const destination = els.drop.value.trim();
+    if (!origin || !destination) {
+      els.routeStatus.className = 'route-status is-error';
+      els.routeStatus.textContent = 'Enter both pickup and drop locations.';
+      return;
+    }
+
+    els.calcRouteBtn.disabled = true;
+    els.routeStatus.className = 'route-status';
+    els.routeStatus.textContent = 'Fetching route distance…';
+
+    try {
+      const response = await fetch('/api/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          origin,
+          destination,
+          originCoords: gpsOriginCoords,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        els.routeStatus.className = 'route-status is-error';
+        els.routeStatus.textContent = data.error || 'Could not calculate route.';
+        return;
+      }
+
+      els.distance.value = String(data.distanceKm);
+      setFieldError(els.distance, els.distanceError, '');
+      els.route.value = `${data.originLabel || origin} → ${data.destinationLabel || destination}`;
+      if (data.googleMapsUrl) {
+        els.openGmapsLink.href = data.googleMapsUrl;
+      }
+
+      const providerLabel =
+        data.provider === 'google-routes' ? 'Google Maps Routes' : 'OpenStreetMap Routing';
+      els.routeStatus.className = 'route-status is-ok';
+      els.routeStatus.textContent = `${data.distanceKm} km • ~${data.durationText} (${providerLabel})`;
+
+      renderLeafletRouteMap(data);
+      render();
+    } catch {
+      els.routeStatus.className = 'route-status is-error';
+      els.routeStatus.textContent = 'Route lookup unavailable. Enter km manually below.';
+    } finally {
+      els.calcRouteBtn.disabled = false;
+    }
+  }
+
+  function schedulePlaceLookup(query) {
+    clearTimeout(placeFetchTimer);
+    if (!query || query.trim().length < 2) {
+      populatePlaceSuggestions(DEFAULT_PUNE_SUGGESTIONS);
+      return;
+    }
+    placeFetchTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/places?q=${encodeURIComponent(query.trim())}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+          populatePlaceSuggestions(data.suggestions);
+        }
+      } catch {
+        // Keep local Pune suggestions
+      }
+    }, 260);
+  }
+
+  els.pickup.addEventListener('input', () => {
+    gpsOriginCoords = null;
+    syncGoogleMapsLink();
+    schedulePlaceLookup(els.pickup.value);
+  });
+
+  els.drop.addEventListener('input', () => {
+    syncGoogleMapsLink();
+    schedulePlaceLookup(els.drop.value);
+  });
+
+  els.swapRouteBtn.addEventListener('click', () => {
+    const prevPickup = els.pickup.value;
+    els.pickup.value = els.drop.value;
+    els.drop.value = prevPickup;
+    gpsOriginCoords = null;
+    syncGoogleMapsLink();
+    if (els.pickup.value.trim() && els.drop.value.trim()) {
+      fetchAndApplyRoute();
+    }
+  });
+
+  els.calcRouteBtn.addEventListener('click', fetchAndApplyRoute);
+
+  els.routePresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      els.pickup.value = btn.dataset.origin || '';
+      els.drop.value = btn.dataset.dest || '';
+      gpsOriginCoords = null;
+      syncGoogleMapsLink();
+      fetchAndApplyRoute();
+    });
+  });
+
+  els.useGpsBtn.addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      els.routeStatus.className = 'route-status is-error';
+      els.routeStatus.textContent = 'Geolocation is not supported in this browser.';
+      return;
+    }
+    els.routeStatus.className = 'route-status';
+    els.routeStatus.textContent = 'Getting current GPS coordinates…';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        gpsOriginCoords = { lat, lng };
+        els.pickup.value = `${lat}, ${lng}`;
+        syncGoogleMapsLink();
+        els.routeStatus.className = 'route-status is-ok';
+        els.routeStatus.textContent = 'GPS pickup set. Enter drop location and click Get route distance.';
+        if (els.drop.value.trim()) {
+          fetchAndApplyRoute();
+        }
+      },
+      () => {
+        els.routeStatus.className = 'route-status is-error';
+        els.routeStatus.textContent = 'Location permission denied. Type your pickup area instead.';
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  });
+
+  syncGoogleMapsLink();
 
   els.presetDemoBtn.addEventListener('click', () => {
     applyPreset({
@@ -594,6 +914,13 @@ async function init() {
     els.meter.value = '';
     els.vehicle.value = '';
     els.route.value = '';
+    els.pickup.value = '';
+    els.drop.value = '';
+    gpsOriginCoords = null;
+    els.routeStatus.textContent = '';
+    els.routeStatus.className = 'route-status';
+    els.routeMapWrap.hidden = true;
+    syncGoogleMapsLink();
     setFieldError(els.distance, els.distanceError, '');
     setFieldError(els.asked, els.askedError, '');
     setFieldError(els.meter, els.meterError, '');

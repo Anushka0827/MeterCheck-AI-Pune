@@ -1,12 +1,4 @@
-function sendJson(res, statusCode, payload, extraHeaders = {}) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  for (const [k, v] of Object.entries(extraHeaders)) {
-    res.setHeader(k, v);
-  }
-  res.end(JSON.stringify(payload));
-}
+import { sendJson } from '../lib/http-helpers.js';
 
 export default function handler(req, res) {
   if (req.method !== 'GET') {
@@ -17,6 +9,7 @@ export default function handler(req, res) {
   sendJson(res, 200, {
     ok: true,
     ocrConfigured: Boolean(process.env.GEMINI_API_KEY),
+    mapsProvider: process.env.GOOGLE_MAPS_API_KEY ? 'google' : 'osm-osrm',
     effectiveDate: '2026-09-01',
   });
 }

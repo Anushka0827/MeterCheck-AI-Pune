@@ -9,6 +9,7 @@ Instant Pune & Pimpri-Chinchwad auto-rickshaw fare checker (effective **1 Sep 20
   - Luggage: ₹3 per piece (60×40 cm+)
   - Fair route margin: +10% rule-of-thumb detour allowance (clearly labeled as not law)
 - **Unrecalibrated meter awareness**: Distinguishes likely unrecalibrated meters (tariff cards remain valid until **28 Feb 2027**) from fast meters or driver-over-meter demands.
+- **Google Maps & Route Distance Finder** (`POST /api/route`, `GET /api/places`): Auto-calculates Pune driving distance & ETA from Pickup → Drop (using Google Maps Routes API v2 + Places Autocomplete when `GOOGLE_MAPS_API_KEY` is set, with automatic OpenStreetMap + OSRM fallback and deep-link to Google Maps).
 - **Gemini Vision meter OCR** (`POST /api/ocr-meter`): Server-side Gemini API call with strict JSON `{ fare, confidence, note }`, rate-limiting, no photo storage, and manual verification prompt.
 - **RTO WhatsApp complaint generator**: Builds an editable complaint with vehicle number, route, date/time, distance, tariff fare, amount demanded, meter reading, and difference, with one-tap Copy and Open in WhatsApp (`https://wa.me/918275330101?text=...`).
 - **Mobile-first, light & dark themes**: Accessible HTML/CSS with `color-scheme: light dark`, `light-dark()`, and tabular monospace meter digits.

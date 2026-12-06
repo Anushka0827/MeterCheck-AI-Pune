@@ -18,7 +18,9 @@
       content="Verify Pune &amp; Pimpri-Chinchwad auto fares under the 1 Sep 2026 RTO tariff, scan meter photos, and build a ready-to-send RTO WhatsApp complaint."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <link rel="stylesheet" href="/styles.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
   </head>
   <body>
     <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -224,6 +226,87 @@
             </div>
 
             <form id="ride-form" novalidate>
+              <!-- Google Maps & Pune Route Distance Finder -->
+              <div class="route-finder-box">
+                <div class="route-finder-head">
+                  <div class="meter-title-group">
+                    <h4 class="subsection-title">Route &amp; Google Maps</h4>
+                    <span class="optional-tag">Auto distance</span>
+                  </div>
+                  <a
+                    id="open-gmaps-link"
+                    href="https://www.google.com/maps/dir/?api=1&origin=Hinjewadi+Phase+1,Pune&destination=Hadapsar+Gadital,Pune&travelmode=driving"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="gmaps-link"
+                  >
+                    Open in Google Maps ↗
+                  </a>
+                </div>
+
+                <div class="route-presets" aria-label="Quick Pune routes">
+                  <button type="button" class="btn-chip route-preset-btn" data-origin="Hinjewadi Phase 1" data-dest="Hadapsar Gadital">
+                    Hinjewadi → Hadapsar
+                  </button>
+                  <button type="button" class="btn-chip route-preset-btn" data-origin="Pune Railway Station" data-dest="Hinjewadi Phase 1">
+                    Pune Stn → Hinjewadi
+                  </button>
+                  <button type="button" class="btn-chip route-preset-btn" data-origin="Swargate Bus Stand" data-dest="Pune Airport (Lohegaon)">
+                    Swargate → Airport
+                  </button>
+                </div>
+
+                <div class="route-inputs-grid">
+                  <div class="field">
+                    <div class="label-with-action">
+                      <label for="pickup-input">Pickup</label>
+                      <button id="use-gps-btn" type="button" class="inline-action-btn">Use GPS</button>
+                    </div>
+                    <input
+                      id="pickup-input"
+                      name="pickup"
+                      type="text"
+                      list="pune-places-list"
+                      autocomplete="off"
+                      placeholder="e.g. Shivajinagar Metro"
+                    />
+                  </div>
+
+                  <button
+                    id="swap-route-btn"
+                    type="button"
+                    class="swap-btn"
+                    aria-label="Swap pickup and drop locations"
+                    title="Swap pickup and drop"
+                  >⇄</button>
+
+                  <div class="field">
+                    <label for="drop-input">Drop</label>
+                    <input
+                      id="drop-input"
+                      name="drop"
+                      type="text"
+                      list="pune-places-list"
+                      autocomplete="off"
+                      placeholder="e.g. Hinjewadi Phase 1"
+                    />
+                  </div>
+                </div>
+
+                <datalist id="pune-places-list"></datalist>
+
+                <div class="route-actions-row">
+                  <button id="calc-route-btn" type="button" class="btn btn-secondary btn-sm">
+                    Get route distance
+                  </button>
+                  <div id="route-status" class="route-status" aria-live="polite"></div>
+                </div>
+
+                <div id="route-map-wrap" class="route-map-wrap" hidden>
+                  <div id="route-map" class="route-map" aria-label="Driving route map preview"></div>
+                </div>
+              </div>
+
               <div class="field-row">
                 <div class="field">
                   <label for="distance-input">Route distance <span class="req" aria-hidden="true">*</span></label>

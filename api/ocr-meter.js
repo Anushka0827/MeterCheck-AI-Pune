@@ -1,53 +1,11 @@
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
-
-const MAX_BODY_BYTES = 7 * 1024 * 1024;
+import { getClientIp, parseJsonBody, sendJson } from '../lib/http-helpers.js';
 
 const defaultRateLimiter = new SlidingWindowRateLimiter({
   windowMs: Number(process.env.OCR_RATE_WINDOW_MS || 60_000),
   maxRequests: Number(process.env.OCR_RATE_MAX || 15),
 });
-
-function sendJson(res, statusCode, payload, extraHeaders = {}) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  for (const [k, v] of Object.entries(extraHeaders)) {
-    res.setHeader(k, v);
-  }
-  res.end(JSON.stringify(payload));
-}
-
-function getClientIp(req) {
-  const forwarded = req.headers?.['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || 'unknown';
-}
-
-async function parseJsonBody(req) {
-  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    return req.body;
-  }
-  if (typeof req.body === 'string') {
-    return JSON.parse(req.body);
-  }
-
-  const chunks = [];
-  let totalBytes = 0;
-  for await (const chunk of req) {
-    totalBytes += chunk.length;
-    if (totalBytes > MAX_BODY_BYTES) {
-      const err = new Error('Request payload too large.');
-      err.statusCode = 413;
-      throw err;
-    }
-    chunks.push(chunk);
-  }
-  const text = Buffer.concat(chunks).toString('utf8');
-  return JSON.parse(text);
-}
 
 export function createOcrHandler({
   apiKey = process.env.GEMINI_API_KEY || '',

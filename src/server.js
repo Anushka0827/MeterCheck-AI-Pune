@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
+import { computeDrivingRoute, searchPlaces } from '../lib/maps-service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,11 +92,16 @@ export async function loadTariffConfig() {
 export function createAppServer({
   tariffConfig,
   apiKey = process.env.GEMINI_API_KEY || '',
+  mapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '',
   model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
   fetchFn = fetch,
   rateLimiter = new SlidingWindowRateLimiter({
     windowMs: Number(process.env.OCR_RATE_WINDOW_MS || 60_000),
     maxRequests: Number(process.env.OCR_RATE_MAX || 15),
+  }),
+  mapsRateLimiter = new SlidingWindowRateLimiter({
+    windowMs: Number(process.env.MAPS_RATE_WINDOW_MS || 60_000),
+    maxRequests: Number(process.env.MAPS_RATE_MAX || 30),
   }),
 } = {}) {
   return http.createServer(async (req, res) => {
@@ -107,8 +113,71 @@ export function createAppServer({
       sendJson(res, 200, {
         ok: true,
         ocrConfigured: Boolean(apiKey),
+        mapsProvider: mapsApiKey ? 'google' : 'osm-osrm',
         effectiveDate: tariffConfig?.effectiveDate || '2026-09-01',
       });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/places') {
+      const clientIp = getClientIp(req);
+      const limitCheck = mapsRateLimiter.consume(clientIp);
+      if (!limitCheck.allowed) {
+        sendJson(res, 429, { error: 'Too many place lookups. Please slow down.' });
+        return;
+      }
+      try {
+        const q = requestUrl.searchParams.get('q') || '';
+        const result = await searchPlaces({ query: q, apiKey: mapsApiKey, fetchFn });
+        sendJson(res, 200, result, { 'Cache-Control': 'public, max-age=120' });
+      } catch {
+        sendJson(res, 200, { provider: 'local', suggestions: [] });
+      }
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/route') {
+      const clientIp = getClientIp(req);
+      const limitCheck = mapsRateLimiter.consume(clientIp);
+      if (!limitCheck.allowed) {
+        sendJson(
+          res,
+          429,
+          {
+            error: `Too many route requests. Please wait ${limitCheck.retryAfterSeconds}s and try again.`,
+          },
+          {
+            'Retry-After': String(limitCheck.retryAfterSeconds),
+            'X-RateLimit-Limit': String(limitCheck.limit),
+            'X-RateLimit-Remaining': '0',
+          },
+        );
+        return;
+      }
+
+      try {
+        const body = await readJsonBody(req, 64 * 1024);
+        const result = await computeDrivingRoute({
+          origin: body?.origin,
+          destination: body?.destination,
+          originCoords: body?.originCoords || null,
+          destinationCoords: body?.destinationCoords || null,
+          apiKey: mapsApiKey,
+          fetchFn,
+        });
+        sendJson(res, 200, result, {
+          'X-RateLimit-Limit': String(limitCheck.limit),
+          'X-RateLimit-Remaining': String(limitCheck.remaining),
+        });
+      } catch (err) {
+        const statusCode = err.statusCode || 500;
+        sendJson(res, statusCode, {
+          error:
+            statusCode >= 500
+              ? 'Unable to fetch driving distance right now. You can enter distance manually.'
+              : err.message,
+        });
+      }
       return;
     }
 
