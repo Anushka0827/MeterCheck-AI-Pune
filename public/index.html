@@ -15,7 +15,7 @@
     <title>MeterCheck Pune — Auto Fare Checker &amp; RTO Complaint Builder</title>
     <meta
       name="description"
-      content="Check whether a Pune or Pimpri-Chinchwad auto-rickshaw overcharged under the 1 Sep 2026 RTO tariff, scan the meter with Gemini Vision, and send an evidence-ready RTO WhatsApp complaint."
+      content="Verify Pune &amp; Pimpri-Chinchwad auto fares under the 1 Sep 2026 RTO tariff, scan meter photos, and build a ready-to-send RTO WhatsApp complaint."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
@@ -38,13 +38,13 @@
           </div>
           <div>
             <p class="brand-name">MeterCheck Pune</p>
-            <p class="brand-sub">Pune &amp; PCMC Auto Tariff • Effective 1 Sep 2026</p>
+            <p class="brand-sub">Pune &amp; PCMC Tariff • 1 Sep 2026</p>
           </div>
         </div>
 
         <nav class="header-nav" aria-label="Primary">
           <a href="#ride-tester" class="nav-link">Test a ride</a>
-          <a href="#tariff-card" class="nav-link">Tariff card</a>
+          <a href="#tariff-card" class="nav-link">Tariff</a>
           <button
             id="theme-toggle"
             type="button"
@@ -55,14 +55,14 @@
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
               </svg>
-              <span>Dark theme</span>
+              <span>Dark</span>
             </span>
             <span class="theme-option theme-option-to-light">
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="4"/>
                 <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
               </svg>
-              <span>Light theme</span>
+              <span>Light</span>
             </span>
           </button>
         </nav>
@@ -70,122 +70,141 @@
     </header>
 
     <main id="main-content" class="container main-shell">
-      <!-- TOP: App Details & Overview -->
+      <!-- TOP: Visual Overview (Compact Copy + Realistic Photos) -->
       <section class="panel overview-panel" aria-labelledby="page-title">
         <div class="hero-top">
           <div class="hero-main">
-            <p class="hero-kicker">PUNE &amp; PIMPRI-CHINCHWAD AUTO FARE VERIFIER</p>
-            <h1 id="page-title" tabindex="-1">Snap the meter, verify the Pune RTO fare, and send an evidence-ready complaint</h1>
+            <p class="hero-kicker">PUNE &amp; PCMC AUTO FARE VERIFIER</p>
+            <h1 id="page-title" tabindex="-1">Know the fair Pune auto fare in seconds</h1>
             <p class="hero-copy">
-              Auto drivers frequently refuse app fares, and after the <strong>1 Sep 2026</strong> tariff revision many meters are still not recalibrated. MeterCheck Pune gives daily commuters, students, and visitors an instant fairness verdict—without blaming drivers for old-tariff meters—and builds a complete WhatsApp report for the Pune RTO.
+              Check driver quotes against the <strong>1 Sep 2026 RTO tariff</strong>, detect unrecalibrated meters, and send a WhatsApp complaint with evidence.
             </p>
+
             <div class="hero-cta-row">
               <a href="#ride-tester" class="btn btn-primary">Test a ride below ↓</a>
-              <a href="#tariff-card" class="btn btn-secondary">View 1 Sep 2026 tariff</a>
+              <a href="#tariff-card" class="btn btn-secondary">Tariff rates</a>
+            </div>
+
+            <div class="mini-stats-row" aria-label="Pune RTO enforcement stats">
+              <div class="mini-stat">
+                <strong class="tabular">1,877 / 4,896</strong>
+                <span>autos found guilty (Apr–Dec 2025)</span>
+              </div>
+              <div class="mini-stat">
+                <strong class="tabular">105</strong>
+                <span>licences suspended</span>
+              </div>
+              <div class="mini-stat">
+                <strong class="tabular">653</strong>
+                <span>RTO WhatsApp reports / yr</span>
+              </div>
             </div>
           </div>
 
-          <aside class="hero-stat-card" aria-label="Pune RTO enforcement figures">
-            <p class="stat-card-eyebrow">PUNE RTO ENFORCEMENT • APR–DEC 2025</p>
-            <p class="hero-stat-num tabular">1,877 / 4,896</p>
-            <p class="hero-stat-label">
-              checked autos found guilty, with <strong>105 licences suspended</strong> (<em>Free Press Journal</em>). Only <strong>653</strong> WhatsApp complaints were filed in a year because passengers lacked tariff proof.
-            </p>
-          </aside>
+          <figure class="hero-media">
+            <img
+              src="/images/pune-auto-hero.jpg"
+              alt="Yellow-and-black Bajaj RE Pune auto-rickshaw parked near a Pune Metro station"
+              class="hero-photo"
+              fetchpriority="high"
+            />
+            <figcaption class="media-caption">
+              Pune &amp; PCMC autos • Cards valid until 28 Feb 2027
+            </figcaption>
+          </figure>
         </div>
 
         <ol class="how-grid" aria-label="How MeterCheck Pune works">
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">01</span>
             <div>
-              <h2 class="how-title">Enter ride or snap meter</h2>
-              <p class="how-desc">Type route distance and amount asked, or upload a meter photo for Gemini Vision reading. Photos stay private and are never stored.</p>
+              <h2 class="how-title">Enter trip or snap meter</h2>
+              <p class="how-desc">Distance, quote, or meter photo (never stored).</p>
             </div>
           </li>
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">02</span>
             <div>
-              <h2 class="how-title">Instant tariff &amp; meter verdict</h2>
-              <p class="how-desc">Compares against the 1 Sep 2026 tariff (+10% route margin) and separates unrecalibrated meters (valid until 28 Feb 2027) from fast meters.</p>
+              <h2 class="how-title">Instant tariff verdict</h2>
+              <p class="how-desc">1 Sep 2026 rates + old-meter guard until 28 Feb 2027.</p>
             </div>
           </li>
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">03</span>
             <div>
-              <h2 class="how-title">One-tap RTO WhatsApp</h2>
-              <p class="how-desc">Generates an editable complaint with vehicle number, route, distance, meter reading, and fare difference for Pune RTO WhatsApp.</p>
+              <h2 class="how-title">Send to Pune RTO</h2>
+              <p class="how-desc">One-tap WhatsApp complaint with fare proof.</p>
             </div>
           </li>
         </ol>
 
+        <!-- Real Pune Example: Hinjewadi -> Hadapsar -->
         <article class="scenario-spotlight" aria-labelledby="scenario-title">
-          <div class="scenario-head">
-            <div>
-              <p class="scenario-eyebrow">REAL PUNE EXAMPLE • HINJEWADI → HADAPSAR</p>
-              <h2 id="scenario-title" class="scenario-title">
-                Quoted ₹850 off-meter for a ₹520 meter trip in an overcrowded IT-park rush?
-              </h2>
+          <div class="scenario-visual-col">
+            <figure class="scenario-figure">
+              <img
+                src="/images/hinjewadi-stand.jpg"
+                alt="Evening rush hour commuters and yellow-black auto-rickshaws outside a Hinjewadi tech park gate in Pune"
+                class="scenario-photo"
+                loading="lazy"
+              />
+              <figcaption class="media-caption">Hinjewadi IT gate rush hour • 26 km to Hadapsar</figcaption>
+            </figure>
+
+            <div class="scenario-compare" aria-label="Hinjewadi to Hadapsar fare comparison">
+              <div class="compare-item">
+                <span class="compare-label">Meter tariff</span>
+                <strong class="compare-val tabular">₹520</strong>
+              </div>
+              <div class="compare-item">
+                <span class="compare-label">Fair (+10%)</span>
+                <strong class="compare-val tabular">₹572</strong>
+              </div>
+              <div class="compare-item compare-item-alert">
+                <span class="compare-label">Stand quote</span>
+                <strong class="compare-val tabular">₹850</strong>
+              </div>
             </div>
-            <button id="load-hinjewadi-btn" type="button" class="btn btn-secondary btn-sm">
-              Load Hinjewadi → Hadapsar in test ↓
-            </button>
           </div>
 
-          <div class="scenario-body">
-            <div class="scenario-numbers">
-              <p class="scenario-story">
-                Suppose you are commuting across Pune from <strong>Hinjewadi to Hadapsar</strong> (~<span class="tabular">26 km</span>) during evening rush hour. On a calibrated meter, the official 1 Sep 2026 tariff is <strong class="tabular">₹520</strong> (fair up to <strong class="tabular">₹572</strong> with a 10% detour margin), yet drivers at a crowded stand quote <strong class="tabular">₹850</strong> flat—a <strong class="tabular">₹278</strong> overcharge above the fair limit.
-              </p>
-              <div class="scenario-compare" aria-label="Hinjewadi to Hadapsar fare comparison">
-                <div class="compare-item">
-                  <span class="compare-label">Meter tariff (26 km)</span>
-                  <strong class="compare-val tabular">₹520</strong>
-                </div>
-                <div class="compare-item">
-                  <span class="compare-label">Fair up to (+10%)</span>
-                  <strong class="compare-val tabular">₹572</strong>
-                </div>
-                <div class="compare-item compare-item-alert">
-                  <span class="compare-label">Quoted at stand</span>
-                  <strong class="compare-val tabular">₹850</strong>
-                </div>
+          <div class="scenario-info-col">
+            <div class="scenario-head">
+              <div>
+                <p class="scenario-eyebrow">EXAMPLE • HINJEWADI → HADAPSAR (26 KM)</p>
+                <h2 id="scenario-title" class="scenario-title">
+                  Quoted ₹850 off-meter for a ₹520 trip?
+                </h2>
               </div>
+              <button id="load-hinjewadi-btn" type="button" class="btn btn-secondary btn-sm">
+                Test this trip ↓
+              </button>
             </div>
 
             <div class="crowd-playbook">
-              <h3 class="crowd-title">What to do in overcrowded areas (IT gates, railway &amp; bus stands)</h3>
+              <h3 class="crowd-title">What to do in overcrowded stands</h3>
               <ul class="crowd-list">
-                <li><strong>Check the tariff quietly first:</strong> Verify the exact meter fare in MeterCheck instead of guessing in a noisy queue.</li>
-                <li><strong>Step away from the crowd bottleneck:</strong> Don’t argue or block traffic at a packed gate. Walk 50–100 m past the main stand to hail a passing auto by meter, or take a Metro/PMPML leg plus a shorter last-mile auto.</li>
-                <li><strong>Ask for the meter once, calmly:</strong> If a driver insists on a high flat fare, politely decline before boarding—never enter an unagreed fare dispute mid-ride.</li>
-                <li><strong>Capture evidence safely &amp; report:</strong> Without confronting anyone, snap a photo of the auto’s number plate (and meter if running), note the time and stand, and tap <strong>Open in WhatsApp</strong> below to alert Pune RTO (<span class="tabular">8275330101</span>).</li>
+                <li><strong>Verify quietly:</strong> Check the ₹520 meter fare before replying.</li>
+                <li><strong>Walk 50 m past the gate:</strong> Hail a moving auto or pair Metro/PMPML + short hop.</li>
+                <li><strong>Decline before boarding:</strong> Never argue or block traffic at a packed stand.</li>
+                <li><strong>Snap &amp; report:</strong> Photo the number plate (<span class="tabular">MH-12</span>) and tap WhatsApp below.</li>
               </ul>
             </div>
           </div>
         </article>
-
-        <div class="quick-rates-strip" aria-label="Summary of verified Pune auto tariff">
-          <span class="rate-chip"><strong class="tabular">₹30</strong> first 1.5 km</span>
-          <span class="rate-chip"><strong class="tabular">₹20/km</strong> extra</span>
-          <span class="rate-chip"><strong class="tabular">+25%</strong> city night (00:00–05:00)</span>
-          <span class="rate-chip"><strong class="tabular">+40%</strong> outside limits (23:00–05:00)</span>
-          <span class="rate-chip"><strong class="tabular">₹3</strong> luggage (60×40 cm+)</span>
-          <span class="rate-chip">Tariff cards valid until <strong class="tabular">28 Feb 2027</strong></span>
-        </div>
       </section>
 
       <!-- BELOW: Interactive Ride Test -->
       <section id="ride-tester" class="tester-section" aria-labelledby="tester-heading">
         <div class="tester-header">
           <h2 id="tester-heading" class="tester-title">Try the Fare Checker</h2>
-          <p class="hint">Pre-loaded with a realistic example ride — edit any input or click a preset below to test how MeterCheck evaluates fares.</p>
+          <p class="hint">Pre-loaded with an example ride — edit any field or pick a preset.</p>
         </div>
 
         <div id="example-banner" class="example-banner" role="status">
           <div class="example-banner-text">
-            <span class="pill-badge">Example ride</span>
+            <span class="pill-badge">Example</span>
             <span id="example-banner-desc">
-              Pre-filled with a <strong>6.2 km</strong> ride where the driver asked <strong>₹170</strong> — edit any field or try a preset:
+              <strong>6.2 km</strong> ride • <strong>₹170</strong> asked
             </span>
           </div>
           <div class="example-actions">
@@ -208,7 +227,7 @@
               <div class="field-row">
                 <div class="field">
                   <label for="distance-input">Route distance <span class="req" aria-hidden="true">*</span></label>
-                  <span id="distance-hint" class="hint">From Maps or odometer (e.g. 6.2)</span>
+                  <span id="distance-hint" class="hint">Maps or odometer (e.g. 6.2)</span>
                   <div class="input-affix">
                     <input
                       id="distance-input"
@@ -229,7 +248,7 @@
 
                 <div class="field">
                   <label for="asked-input">Amount asked <span class="req" aria-hidden="true">*</span></label>
-                  <span id="asked-hint" class="hint">What the driver asked you to pay</span>
+                  <span id="asked-hint" class="hint">Fare quoted by driver</span>
                   <div class="input-affix">
                     <span class="affix-prefix" aria-hidden="true">₹</span>
                     <input
@@ -253,9 +272,9 @@
                 <div class="field">
                   <div class="label-with-action">
                     <label for="datetime-input">Ride date &amp; time <span class="req" aria-hidden="true">*</span></label>
-                    <button id="set-now-btn" type="button" class="inline-action-btn">Use current time</button>
+                    <button id="set-now-btn" type="button" class="inline-action-btn">Now</button>
                   </div>
-                  <span id="datetime-hint" class="hint">Checks day vs. night surcharge window</span>
+                  <span id="datetime-hint" class="hint">Sets day vs. night rate</span>
                   <input
                     id="datetime-input"
                     name="rideDateTime"
@@ -268,7 +287,7 @@
 
                 <div class="field">
                   <label for="bags-input">Large bags (60×40 cm+)</label>
-                  <span id="bags-hint" class="hint">₹3 per piece (optional)</span>
+                  <span id="bags-hint" class="hint">₹3 per piece</span>
                   <div class="stepper">
                     <button
                       id="bags-dec"
@@ -302,15 +321,15 @@
                   <div class="radio-card">
                     <input type="radio" id="zone-urban" name="zone" value="urban" checked />
                     <label for="zone-urban">
-                      <span class="radio-title">Inside city limits (Pune / PCMC)</span>
-                      <span class="radio-sub">Night +25% • midnight to 5:00 am</span>
+                      <span class="radio-title">Inside city (Pune / PCMC)</span>
+                      <span class="radio-sub">Night +25% (12 am–5 am)</span>
                     </label>
                   </div>
                   <div class="radio-card">
                     <input type="radio" id="zone-rural" name="zone" value="rural" />
                     <label for="zone-rural">
                       <span class="radio-title">Outside municipal limits</span>
-                      <span class="radio-sub">Night +40% • 11:00 pm to 5:00 am</span>
+                      <span class="radio-sub">Night +40% (11 pm–5 am)</span>
                     </label>
                   </div>
                 </div>
@@ -319,7 +338,7 @@
               <div class="meter-box">
                 <div class="meter-box-header">
                   <div class="meter-title-group">
-                    <h4 class="subsection-title">Meter reading &amp; photo scan</h4>
+                    <h4 class="subsection-title">Meter photo scan</h4>
                     <span class="optional-tag">Optional</span>
                   </div>
                   <span class="privacy-pill">
@@ -327,12 +346,24 @@
                       <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
                       <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
-                    Photos never stored
+                    Never stored
                   </span>
                 </div>
-                <p class="hint">
-                  Many Pune meters still show old fares until 28 Feb 2027. Snap or drop a meter photo to read it with Gemini Vision, or type the number below.
-                </p>
+
+                <div class="sample-meter-strip">
+                  <img
+                    src="/images/digital-meter-sample.jpg"
+                    alt="Sample auto-rickshaw digital LED fare meter showing 124.00"
+                    class="sample-meter-thumb"
+                    loading="lazy"
+                  />
+                  <div class="sample-meter-copy">
+                    <p class="hint">Snap a clear photo of the fare digits (like this ₹124 meter) or enter manually.</p>
+                    <button id="try-sample-meter-btn" type="button" class="inline-action-btn">
+                      Try sample meter photo
+                    </button>
+                  </div>
+                </div>
 
                 <div id="ocr-dropzone" class="ocr-upload-row">
                   <label for="meter-photo-input" class="upload-trigger">
@@ -344,7 +375,7 @@
                     </span>
                     <span class="upload-copy">
                       <span class="upload-title">Snap or upload meter photo</span>
-                      <span class="upload-sub">JPEG, PNG, WebP or HEIC • Drag &amp; drop supported</span>
+                      <span class="upload-sub">JPEG, PNG, WebP, HEIC • Drag &amp; drop</span>
                     </span>
                   </label>
                   <input
@@ -378,7 +409,7 @@
                       </div>
                       <p id="ocr-result-note" class="ocr-note"></p>
                       <p class="ocr-verify-warning">
-                        Check against the photo and edit the meter fare below if needed.
+                        Check against the photo and edit below if needed.
                       </p>
                     </div>
                     <div id="ocr-error" class="ocr-error" role="alert" hidden></div>
@@ -387,7 +418,6 @@
 
                 <div class="field meter-input-field">
                   <label for="meter-input">Meter fare shown</label>
-                  <span id="meter-hint" class="hint">Leave blank if no meter was used</span>
                   <div class="input-affix">
                     <span class="affix-prefix" aria-hidden="true">₹</span>
                     <input
@@ -397,8 +427,8 @@
                       inputmode="decimal"
                       enterkeyhint="done"
                       autocomplete="off"
-                      aria-describedby="meter-hint meter-error"
-                      placeholder="e.g. 124"
+                      aria-describedby="meter-error"
+                      placeholder="e.g. 124 (optional)"
                       class="tabular"
                     />
                   </div>
@@ -408,7 +438,7 @@
 
               <details class="complaint-details">
                 <summary>
-                  <span>Add vehicle number, route &amp; contact for RTO complaint</span>
+                  <span>Vehicle no., route &amp; contact (for RTO)</span>
                   <span class="summary-tag">Optional</span>
                 </summary>
                 <div class="details-body">
@@ -444,11 +474,11 @@
                         name="passengerName"
                         type="text"
                         autocomplete="name"
-                        placeholder="Required by RTO when filing"
+                        placeholder="For RTO complaint"
                       />
                     </div>
                     <div class="field">
-                      <label for="mobile-input">Your mobile number</label>
+                      <label for="mobile-input">Your mobile</label>
                       <input
                         id="mobile-input"
                         name="passengerMobile"
@@ -471,7 +501,7 @@
               <div class="slip-head">
                 <span class="slip-label">
                   <span class="slip-dot" aria-hidden="true"></span>
-                  DIGITAL METER VERDICT
+                  METER VERDICT
                 </span>
                 <span id="zone-night-badge" class="night-badge">Day rate • Inside city</span>
               </div>
@@ -480,7 +510,7 @@
                 <span id="verdict-icon" class="verdict-icon" aria-hidden="true"></span>
                 <div class="verdict-text">
                   <p id="verdict-status" class="verdict-status">OVERCHARGE</p>
-                  <p id="verdict-summary" class="verdict-summary">Overcharge by ₹34 above the fair limit</p>
+                  <p id="verdict-summary" class="verdict-summary">Overcharge by ₹34 above fair limit</p>
                 </div>
               </div>
 
@@ -489,7 +519,7 @@
                   <div class="figure-card">
                     <span class="figure-label">Tariff fare</span>
                     <span id="fig-tariff" class="figure-value tabular">₹124</span>
-                    <span class="figure-sub">Official 1 Sep 2026</span>
+                    <span class="figure-sub">1 Sep 2026 rate</span>
                   </div>
 
                   <div class="figure-card">
@@ -523,29 +553,29 @@
               </div>
 
               <p class="rule-of-thumb-note">
-                * <strong>10% route margin</strong> (fair up to <span id="fair-km-inline" class="tabular">6.82</span> km) is our own rule of thumb for detours, not law. Within tariff allows +₹2; Above tariff covers up to +15% over fair limit.
+                * +10% margin (<span id="fair-km-inline" class="tabular">6.82</span> km) is a rule of thumb, not law.
               </p>
 
               <div class="receipt-divider" aria-hidden="true"></div>
 
               <div class="breakdown-box">
-                <h4 class="subsection-title">Fare breakdown</h4>
+                <h4 class="subsection-title">Breakdown</h4>
                 <dl id="fare-breakdown" class="breakdown-list"></dl>
               </div>
 
               <div id="meter-check-card" class="meter-check-card" aria-live="polite">
                 <div class="meter-check-head">
-                  <h4 class="subsection-title">Meter calibration check</h4>
+                  <h4 class="subsection-title">Meter check</h4>
                   <span id="meter-status-badge" class="meter-status-badge">Not entered</span>
                 </div>
                 <p id="meter-check-status" class="meter-check-msg">
-                  No meter reading entered. Enter or scan the meter to check calibration.
+                  Enter or scan a meter reading to check calibration.
                 </p>
                 <ul id="meter-flags-list" class="meter-flags-list" hidden></ul>
               </div>
 
               <a id="jump-complaint-btn" href="#complaint-heading" class="slip-cta-link">
-                <span>Review &amp; send RTO WhatsApp complaint</span>
+                <span>Send RTO WhatsApp complaint</span>
                 <span aria-hidden="true">↓</span>
               </a>
             </div>
@@ -559,14 +589,12 @@
           <div class="panel-heading-row">
             <span class="step-badge tabular" aria-hidden="true">02</span>
             <div>
-              <h2 id="complaint-heading" class="panel-title">Ready-to-Send Pune RTO WhatsApp Complaint</h2>
-              <p class="hint">
-                Edit any line below before copying or opening WhatsApp. Include vehicle number, route, and attach a photo of the auto with its number plate.
-              </p>
+              <h2 id="complaint-heading" class="panel-title">Pune RTO WhatsApp Complaint</h2>
+              <p class="hint">Edit below, then copy or open in WhatsApp. Attach an auto number-plate photo before sending.</p>
             </div>
           </div>
           <button id="reset-complaint-btn" type="button" class="btn btn-ghost btn-sm" hidden>
-            Reset to auto-generated
+            Reset text
           </button>
         </div>
 
@@ -575,7 +603,7 @@
           <textarea
             id="complaint-text"
             name="complaintText"
-            rows="12"
+            rows="11"
             spellcheck="true"
           ></textarea>
         </div>
@@ -586,7 +614,7 @@
               <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
               <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
             </svg>
-            <span>Copy message</span>
+            <span>Copy</span>
           </button>
 
           <a
@@ -605,31 +633,30 @@
           <span id="copy-status" class="copy-status" role="status" aria-live="polite"></span>
         </div>
 
-        <div class="rto-guidance-note">
-          <strong>RTO filing checklist:</strong> Send your name, mobile, route, vehicle number, date &amp; time, and description, and <strong>attach a photo of the auto showing its number plate</strong>.
-          Note: WhatsApp number <span class="tabular">8275330101</span> is cited across Pune news reports; confirm it on the official Pune RTO website before sending.
-        </div>
+        <p class="rto-guidance-note">
+          <strong>Tip:</strong> Confirm WhatsApp <span class="tabular">8275330101</span> on the Pune RTO site and attach a photo showing the auto’s number plate.
+        </p>
       </section>
 
       <!-- Verified Tariff Card + Honest Limits -->
-      <section id="tariff-card" class="info-grid" aria-label="Tariff Reference and Honest Limits">
+      <section id="tariff-card" class="info-grid" aria-label="Tariff Reference and Limits">
         <article class="panel">
           <div class="panel-heading-row">
             <span class="step-badge tabular" aria-hidden="true">03</span>
-            <h2 class="panel-title">Verified Pune &amp; PCMC Auto Tariff (1 Sep 2026)</h2>
+            <h2 class="panel-title">Verified Pune &amp; PCMC Tariff (1 Sep 2026)</h2>
           </div>
           <div class="table-wrap">
             <table class="tariff-table">
-              <caption>Official Pune &amp; Pimpri-Chinchwad auto-rickshaw fares effective 1 Sep 2026</caption>
+              <caption>Official auto-rickshaw fares effective 1 Sep 2026</caption>
               <thead>
                 <tr>
-                  <th scope="col">Tariff item</th>
-                  <th scope="col">Verified rate</th>
+                  <th scope="col">Item</th>
+                  <th scope="col">Rate</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">First 1.5 km (minimum fare)</th>
+                  <th scope="row">First 1.5 km</th>
                   <td class="tabular">₹30</td>
                 </tr>
                 <tr>
@@ -637,38 +664,37 @@
                   <td class="tabular">₹20 / km</td>
                 </tr>
                 <tr>
-                  <th scope="row">Night surcharge — inside city limits</th>
-                  <td class="tabular">+25% (midnight – 5:00 am)</td>
+                  <th scope="row">Night (inside city)</th>
+                  <td class="tabular">+25% (12 am – 5 am)</td>
                 </tr>
                 <tr>
-                  <th scope="row">Night surcharge — outside municipal limits</th>
-                  <td class="tabular">+40% (11:00 pm – 5:00 am)</td>
+                  <th scope="row">Night (outside limits)</th>
+                  <td class="tabular">+40% (11 pm – 5 am)</td>
                 </tr>
                 <tr>
-                  <th scope="row">Luggage (60×40 cm or larger)</th>
+                  <th scope="row">Luggage (60×40 cm+)</th>
                   <td class="tabular">₹3 / piece</td>
                 </tr>
                 <tr>
                   <th scope="row">Temporary tariff cards</th>
-                  <td>Valid until 28 Feb 2027; calibrated meter only thereafter</td>
+                  <td>Valid until 28 Feb 2027</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p class="sources-line">
-            <strong>Sources:</strong> Pune Pulse (3 Sep 2026), Maharashtra Mirror, puneri.news. Waiting charges &amp; app-cab fares are not included (autos only).
+            <strong>Sources:</strong> Pune Pulse (3 Sep 2026), Maharashtra Mirror, puneri.news.
           </p>
         </article>
 
         <article class="panel context-panel">
-          <h2 class="panel-title">Honest Limits &amp; Scope</h2>
+          <h2 class="panel-title">Scope &amp; Honest Limits</h2>
           <div class="limits-box">
             <ul>
-              <li>Distance is user-entered; our +10% fair route margin is a practical rule of thumb, not law.</li>
-              <li>Gemini OCR may misread dim, tilted, or glare-heavy meters — always check against your photo.</li>
-              <li>Rates reflect published news reports (including the enacted 25% urban night surcharge); verify against official RTO notifications if revised.</li>
-              <li>Scope is Pune &amp; Pimpri-Chinchwad auto-rickshaws only (no waiting charges or app-cab tariffs).</li>
-              <li>This tool provides fare information, not legal advice; only the RTO determines an offence.</li>
+              <li>Autos only (no waiting charges or app-cab tariffs).</li>
+              <li>+10% route margin is a rule of thumb, not law.</li>
+              <li>Always verify Gemini OCR readings against your photo.</li>
+              <li>Informational tool only, not legal advice; the RTO decides.</li>
             </ul>
           </div>
         </article>
@@ -676,9 +702,7 @@
     </main>
 
     <footer class="site-footer container">
-      <p>
-        MeterCheck Pune • Auto-rickshaws only • No accounts • Uploaded photos are never stored
-      </p>
+      <p>MeterCheck Pune • Auto-rickshaws only • No accounts • Photos never stored</p>
     </footer>
 
     <script type="module" src="/js/app.js"></script>

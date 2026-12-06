@@ -166,6 +166,7 @@ async function init() {
     clearFormBtn: document.getElementById('clear-form-btn'),
 
     ocrDropzone: document.getElementById('ocr-dropzone'),
+    trySampleMeterBtn: document.getElementById('try-sample-meter-btn'),
     photoInput: document.getElementById('meter-photo-input'),
     clearPhotoBtn: document.getElementById('clear-photo-btn'),
     ocrPreviewCard: document.getElementById('ocr-preview-card'),
@@ -694,6 +695,37 @@ async function init() {
   }
 
   els.clearPhotoBtn.addEventListener('click', resetPhotoUi);
+
+  els.trySampleMeterBtn?.addEventListener('click', async () => {
+    try {
+      const healthRes = await fetch('/api/health');
+      const health = healthRes.ok ? await healthRes.json() : { ocrConfigured: false };
+      if (health.ocrConfigured) {
+        const imgRes = await fetch('/images/digital-meter-sample.jpg');
+        const blob = await imgRes.blob();
+        const file = new File([blob], 'digital-meter-sample.jpg', { type: 'image/jpeg' });
+        await processMeterFile(file);
+        return;
+      }
+    } catch {
+      // Fallback cleanly to visual sample preview when OCR key isn't configured
+    }
+
+    els.ocrPreviewCard.hidden = false;
+    els.clearPhotoBtn.hidden = false;
+    els.ocrLoading.hidden = true;
+    els.ocrError.hidden = true;
+    els.ocrResult.hidden = false;
+    els.ocrPreviewImg.src = '/images/digital-meter-sample.jpg';
+    els.ocrConfidencePill.className = 'confidence-pill confidence-high';
+    els.ocrConfidencePill.textContent = 'sample';
+    els.ocrResultHeading.textContent = 'Sample meter photo: ₹124';
+    els.ocrResultNote.textContent =
+      'Red LED meter reads 124.00 (matches 6.2 km tariff). Upload your own photo for Gemini OCR.';
+    els.meter.value = '124';
+    setFieldError(els.meter, els.meterError, '');
+    render();
+  });
 
   els.photoInput.addEventListener('change', () => {
     const file = els.photoInput.files?.[0];
