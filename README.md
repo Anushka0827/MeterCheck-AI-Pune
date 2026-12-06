@@ -1,48 +1,247 @@
+
 # MeterCheck Pune
 
-Instant Pune & Pimpri-Chinchwad auto-rickshaw fare checker (effective **1 Sep 2026**) with Gemini Vision meter OCR and a ready-to-send Pune RTO WhatsApp complaint builder.
+**Know your fare. Check your meter. Travel with confidence.**
+
+**Live Demo:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
+
+MeterCheck Pune is a mobile-first auto-rickshaw fare verification tool for Pune and Pimpri-Chinchwad. It helps passengers check whether an auto-rickshaw meter reading matches the applicable fare, identify potential overcharging, and prepare complaints for the Pune RTO.
+
+Featuring Gemini Vision-powered meter OCR, a tariff-based fare calculator, and a ready-to-send WhatsApp complaint generator.
+
+---
 
 ## Features
-- **Verified 1 Sep 2026 Pune RTO tariff engine** ([config/tariff.json](config/tariff.json) & [public/js/tariff-engine.js](public/js/tariff-engine.js)):
-  - First 1.5 km: ₹30; extra km: ₹20/km
-  - Night surcharge: +25% inside city limits (midnight–5 am), +40% outside municipal limits (11 pm–5 am)
-  - Luggage: ₹3 per piece (60×40 cm+)
-  - Fair route margin: +10% rule-of-thumb detour allowance (clearly labeled as not law)
-- **Unrecalibrated meter awareness**: Distinguishes likely unrecalibrated meters (tariff cards remain valid until **28 Feb 2027**) from fast meters or driver-over-meter demands.
-- **Google Maps & Route Distance Finder** (`POST /api/route`, `GET /api/places`): Auto-calculates Pune driving distance & ETA from Pickup → Drop (using Google Maps Routes API v2 + Places Autocomplete when `GOOGLE_MAPS_API_KEY` is set, with automatic OpenStreetMap + OSRM fallback and deep-link to Google Maps).
-- **Gemini Vision meter OCR** (`POST /api/ocr-meter`): Server-side Gemini API call with strict JSON `{ fare, confidence, note }`, rate-limiting, no photo storage, and manual verification prompt.
-- **RTO WhatsApp complaint generator**: Builds an editable complaint with vehicle number, route, date/time, distance, tariff fare, amount demanded, meter reading, and difference, with one-tap Copy and Open in WhatsApp (`https://wa.me/918275330101?text=...`).
-- **Mobile-first, light & dark themes**: Accessible HTML/CSS with `color-scheme: light dark`, `light-dark()`, and tabular monospace meter digits.
 
-## Run locally
+### 1. Instant Fare Verification
+
+- Calculate expected auto-rickshaw fares using the applicable Pune RTO tariff.
+- Supports Pune and Pimpri-Chinchwad fare rules.
+- Includes night surcharges and applicable luggage charges.
+- Displays a clearly labeled 10% route-detour allowance as a rule of thumb, not a legal provision.
+
+### 2. Gemini Vision Meter OCR
+
+- Upload a photograph of an auto-rickshaw meter.
+- Gemini Vision extracts the displayed fare.
+- Returns structured JSON containing `fare`, `confidence`, and `note`.
+- Prompts users to manually verify the extracted reading.
+- Server-side API integration with rate limiting.
+- No meter photographs are stored.
+
+### 3. Unrecalibrated Meter Awareness
+
+Distinguishes between:
+
+- Unrecalibrated meters.
+- Potentially fast meters.
+- Driver-over-meter demands.
+
+### 4. RTO WhatsApp Complaint Generator
+
+Generate an editable complaint containing:
+
+- Vehicle registration number
+- Journey route
+- Date and time
+- Travel distance
+- Applicable tariff fare
+- Amount demanded
+- Meter reading
+- Fare difference
+
+Copy the complaint or open WhatsApp with the message pre-filled for the Pune RTO.
+
+**Pune RTO WhatsApp:** [+91 82753 30101](https://wa.me/918275330101)
+
+### 5. Google Maps & Pune Route Distance Finder
+
+- Enter Pickup & Drop locations (or tap **Use GPS**) to calculate driving distance and ETA automatically.
+- Uses **Google Maps Routes API v2** and **Places API (New)** when `GOOGLE_MAPS_API_KEY` is configured, with automatic OpenStreetMap Nominatim + OSRM fallback.
+- Displays an interactive route map preview and a direct **Open in Google Maps** directions link.
+
+### 6. Responsive Interface
+
+- Mobile-first design
+- Light and dark themes
+- Accessible HTML and CSS
+- Tabular monospace meter digits
+
+---
+
+## Pune Auto-Rickshaw Tariff
+
+**Effective: 1 September 2026**
+
+| Fare Component | Applicable Rate |
+|---|---:|
+| First 1.5 km | ₹30 |
+| Every additional km | ₹20/km |
+| Night surcharge (inside city limits) | +25% |
+| Night surcharge (outside municipal limits) | +40% |
+| Eligible luggage | ₹3 per piece |
+
+**Night surcharge timings:**
+
+- Inside city limits: Midnight to 5:00 AM.
+- Outside municipal limits: 11:00 PM to 5:00 AM.
+
+The additional 10% route allowance is an estimation guideline, not an official tariff provision.
+
+**Tariff configuration:**
+
+- `config/tariff.json`
+- `public/js/tariff-engine.js`
+
+---
+
+## How It Works
+
+1. Enter your journey details.
+2. Calculate the expected fare.
+3. Upload a meter photograph for Gemini Vision-based OCR.
+4. Compare the expected fare against the meter reading and amount demanded.
+5. Generate a complaint and send it to the Pune RTO through WhatsApp.
+
+---
+
+## Technology Stack
+
+- **Backend:** Node.js
+- **AI / OCR:** Google Gemini API
+- **Frontend:** HTML, CSS, JavaScript
+- **Deployment:** Vercel
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js
+- npm
+- Gemini API key (optional; required only for meter OCR)
+
+### 1. Clone the Repository
+
+```bash
+git clone <YOUR_REPOSITORY_URL>
+cd metercheck-pune
+```
+
+### 2. Install Dependencies
+
+```bash
+npm install
+```
+
+### 3. Configure Environment Variables
+
+Create a `.env` file using the example:
 
 ```bash
 cp .env.example .env
-# Add your GEMINI_API_KEY to .env for meter photo OCR
+```
+
+Add your Gemini API key:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+### 4. Run Locally
+
+```bash
 node --env-file=.env src/server.js
 ```
 
-Or without `.env` (fare checker and complaint generator work without an API key; OCR requires `GEMINI_API_KEY`):
+Or:
 
 ```bash
 npm start
 ```
 
-Open `http://localhost:8080`.
+**Note:** Fare calculation and complaint generation work without a Gemini API key. Meter OCR requires `GEMINI_API_KEY`.
 
-## Run tests
+### 5. Open the Application
+
+Visit:
+
+`http://localhost:8080`
+
+---
+
+## API Reference
+
+### Meter OCR
+
+`POST /api/ocr-meter`
+
+Processes an uploaded meter photograph using the Gemini API.
+
+**Response format:**
+
+```json
+{
+  "fare": 85,
+  "confidence": 0.96,
+  "note": "Meter reading extracted. Please verify manually."
+}
+```
+
+---
+
+### Route & Places Lookup
+
+- `POST /api/route` — computes driving distance (km), duration, encoded polyline, and Google Maps directions URL.
+- `GET /api/places?q=...` — returns Pune & PCMC place autocomplete suggestions.
+- Optional env var: `GOOGLE_MAPS_API_KEY` (falls back to OpenStreetMap Nominatim + OSRM when unset).
+
+---
+
+## Running Tests
 
 ```bash
 npm test
 ```
 
-## Deploy to Cloud Run
+---
 
-```bash
-gcloud run deploy metercheck-pune \
-  --source . \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --set-env-vars GEMINI_MODEL=gemini-2.5-flash \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest
-```
+## Deployment – Vercel
+
+MeterCheck Pune is deployed on Vercel.
+
+**Live Application:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
+
+To deploy your own instance:
+
+1. Import the project repository into [Vercel](https://vercel.com/).
+2. Configure the required environment variables in Project Settings.
+3. Add `GEMINI_API_KEY` and `GEMINI_MODEL` for meter OCR.
+4. Deploy the project.
+5. Verify the application and OCR API endpoint.
+
+---
+
+## Privacy & Security
+
+- Gemini API requests are handled server-side.
+- Meter photographs are not stored.
+- OCR endpoint includes rate limiting.
+- Extracted meter readings require manual verification.
+- API credentials must never be committed to Git.
+
+---
+
+## Disclaimer
+
+MeterCheck Pune is an informational fare-checking tool. OCR results and fare calculations should be independently verified.
+
+The tool does not establish whether a driver has committed an offence, certify meter calibration, or guarantee the outcome of an RTO complaint.
+
+Always refer to applicable official Pune RTO tariff notifications for authoritative fare rules.
+
+---
+
+**Built to make everyday auto-rickshaw journeys in Pune more transparent.**
