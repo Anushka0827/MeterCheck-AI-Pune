@@ -245,4 +245,12 @@ Always refer to applicable official Pune RTO tariff notifications for authoritat
 
 ---
 
+## License & Authorship
+
+**Copyright © 2026 Anushka Nitin Ugale ([@Anushka0827](https://github.com/Anushka0827)). All rights reserved.**
+
+This project was created solo by **Anushka Nitin Ugale** for **PromptWars x HackAegis x DYPTC** (6 December 2026). See [LICENSE](LICENSE) for terms. No permission is granted to copy, reuse, redistribute, or claim this codebase as your own without written permission.
+
+---
+
 **Built to make everyday auto-rickshaw journeys in Pune more transparent.**

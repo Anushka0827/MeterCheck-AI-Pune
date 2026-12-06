@@ -2,6 +2,13 @@
   "name": "metercheck-pune",
   "version": "1.0.0",
   "description": "Instant Pune & Pimpri-Chinchwad auto-rickshaw tariff checker and RTO WhatsApp complaint generator",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Anushka Nitin Ugale (@Anushka0827)",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Anushka0827/MeterCheck.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
