@@ -178,17 +178,19 @@ Visit:
 
 `POST /api/ocr-meter`
 
-Processes an uploaded meter photograph using the Gemini API.
+Processes an uploaded meter photograph in memory using the Gemini Vision API (`gemini-2.5-flash`). Returns `fare: null` with `"confidence": "low"` when digits are unreadable.
 
 **Response format:**
 
 ```json
 {
-  "fare": 85,
-  "confidence": 0.96,
-  "note": "Meter reading extracted. Please verify manually."
+  "fare": 124,
+  "confidence": "high",
+  "note": "Red LED digits clearly show 124.00. Please verify against the photo."
 }
 ```
+
+Confidence values use discrete tiers: `"high" | "medium" | "low"`. See [Design.md](Design.md) for all frozen API contracts and system architecture.
 
 ---
 

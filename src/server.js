@@ -1,17 +1,26 @@
+/**
+ * @file src/server.js
+ * @description Standalone Node.js HTTP server for MeterCheck AI (Cloud Run & local dev).
+ * Serves static frontend assets and API routes with centralized configuration,
+ * structured redacting logs, correlation IDs, and sliding-window rate limiting.
+ */
+
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { defaultAppConfig, getServerCredentials, loadAppConfig } from '../config/app-config.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
 import { computeDrivingRoute, reverseGeocodeCoords, searchPlaces } from '../lib/maps-service.js';
+import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const CONFIG_PATH = path.resolve(__dirname, '..', 'config', 'tariff.json');
 
-const MAX_BODY_BYTES = 7 * 1024 * 1024; // ~7 MB JSON wrapper for up to 5 MB binary image
+const MAX_BODY_BYTES = defaultAppConfig.limits.maxOcrBodyBytes;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -86,36 +95,58 @@ export async function loadTariffConfig() {
 }
 
 /**
- * Create the HTTP server for MeterCheck Pune.
+ * Create the HTTP server for MeterCheck AI.
  * @param {object} [options]
  */
 export function createAppServer({
   tariffConfig,
-  apiKey = process.env.GEMINI_API_KEY || '',
-  mapsApiKey = process.env.GOOGLE_MAPS_API_KEY || '',
-  model = process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  appConfig = loadAppConfig(process.env),
+  apiKey = getServerCredentials(process.env).geminiApiKey,
+  mapsApiKey = getServerCredentials(process.env).googleMapsApiKey,
+  model = appConfig.gemini.ocrModel,
   fetchFn = fetch,
+  logger = defaultLogger,
   rateLimiter = new SlidingWindowRateLimiter({
-    windowMs: Number(process.env.OCR_RATE_WINDOW_MS || 60_000),
-    maxRequests: Number(process.env.OCR_RATE_MAX || 15),
+    windowMs: appConfig.limits.rateLimits.ocr.windowMs,
+    maxRequests: appConfig.limits.rateLimits.ocr.maxRequests,
   }),
   mapsRateLimiter = new SlidingWindowRateLimiter({
-    windowMs: Number(process.env.MAPS_RATE_WINDOW_MS || 60_000),
-    maxRequests: Number(process.env.MAPS_RATE_MAX || 30),
+    windowMs: appConfig.limits.rateLimits.maps.windowMs,
+    maxRequests: appConfig.limits.rateLimits.maps.maxRequests,
   }),
 } = {}) {
   return http.createServer(async (req, res) => {
+    const elapsed = startTimer();
     const method = req.method || 'GET';
-    const requestUrl = new URL(req.url || '/', 'http://localhost');
-    const pathname = decodeURIComponent(requestUrl.pathname);
+    const correlationId = resolveCorrelationId(req);
+    const reqLogger = logger.child({ correlationId, module: 'server' });
+
+    let requestUrl;
+    let pathname;
+    try {
+      requestUrl = new URL(req.url || '/', 'http://localhost');
+      pathname = decodeURIComponent(requestUrl.pathname);
+    } catch {
+      sendJson(res, 400, { error: 'Malformed request URL.' }, { 'X-Request-Id': correlationId });
+      reqLogger.logRequest({ method, url: '/', statusCode: 400, durationMs: elapsed() });
+      return;
+    }
 
     if (method === 'GET' && pathname === '/api/health') {
-      sendJson(res, 200, {
-        ok: true,
-        ocrConfigured: Boolean(apiKey),
-        mapsProvider: mapsApiKey ? 'google' : 'osm-osrm',
-        effectiveDate: tariffConfig?.effectiveDate || '2026-09-01',
-      });
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          ocrConfigured: Boolean(apiKey),
+          mapsProvider: mapsApiKey ? 'google' : 'osm-osrm',
+          effectiveDate: tariffConfig?.effectiveDate || '2026-09-01',
+          supportedLanguages: appConfig.languages.supported,
+          features: appConfig.features,
+        },
+        { 'X-Request-Id': correlationId },
+      );
+      reqLogger.logRequest({ method, url: pathname, statusCode: 200, durationMs: elapsed() });
       return;
     }
 
@@ -123,15 +154,37 @@ export function createAppServer({
       const clientIp = getClientIp(req);
       const limitCheck = mapsRateLimiter.consume(clientIp);
       if (!limitCheck.allowed) {
-        sendJson(res, 429, { error: 'Too many place lookups. Please slow down.' });
+        sendJson(
+          res,
+          429,
+          { error: 'Too many place lookups. Please slow down.' },
+          { 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 429, durationMs: elapsed() });
         return;
       }
       try {
         const q = requestUrl.searchParams.get('q') || '';
         const result = await searchPlaces({ query: q, apiKey: mapsApiKey, fetchFn });
-        sendJson(res, 200, result, { 'Cache-Control': 'public, max-age=120' });
-      } catch {
-        sendJson(res, 200, { provider: 'local', suggestions: [] });
+        sendJson(res, 200, result, {
+          'Cache-Control': 'public, max-age=120',
+          'X-Request-Id': correlationId,
+        });
+        reqLogger.logRequest({ method, url: pathname, statusCode: 200, durationMs: elapsed() });
+      } catch (err) {
+        sendJson(
+          res,
+          200,
+          { provider: 'local', suggestions: [] },
+          { 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode: 200,
+          durationMs: elapsed(),
+          error: err,
+        });
       }
       return;
     }
@@ -140,17 +193,61 @@ export function createAppServer({
       const clientIp = getClientIp(req);
       const limitCheck = mapsRateLimiter.consume(clientIp);
       if (!limitCheck.allowed) {
-        sendJson(res, 429, { error: 'Too many location lookups. Please slow down.' });
+        sendJson(
+          res,
+          429,
+          { error: 'Too many location lookups. Please slow down.' },
+          {
+            'Retry-After': String(limitCheck.retryAfterSeconds),
+            'X-Request-Id': correlationId,
+          },
+        );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 429, durationMs: elapsed() });
         return;
       }
-      const lat = Number(requestUrl.searchParams.get('lat'));
-      const lng = Number(requestUrl.searchParams.get('lng'));
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-        sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
-        return;
+
+      try {
+        const rawLat = requestUrl.searchParams.get('lat');
+        const rawLng = requestUrl.searchParams.get('lng');
+        const lat = rawLat === null || rawLat === '' ? Number.NaN : Number(rawLat);
+        const lng = rawLng === null || rawLng === '' ? Number.NaN : Number(rawLng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+          sendJson(
+            res,
+            400,
+            { error: 'Valid lat and lng query parameters are required.' },
+            { 'X-Request-Id': correlationId },
+          );
+          reqLogger.logRequest({ method, url: pathname, statusCode: 400, durationMs: elapsed() });
+          return;
+        }
+        const resolved = await reverseGeocodeCoords({ lat, lng, fetchFn });
+        sendJson(res, 200, resolved, {
+          'Cache-Control': 'public, max-age=300',
+          'X-Request-Id': correlationId,
+        });
+        reqLogger.logRequest({ method, url: pathname, statusCode: 200, durationMs: elapsed() });
+      } catch (err) {
+        const statusCode = err.statusCode || 502;
+        sendJson(
+          res,
+          statusCode,
+          {
+            error:
+              statusCode >= 500
+                ? 'Unable to resolve location right now. Please type the area name manually.'
+                : err.message,
+          },
+          { 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode,
+          durationMs: elapsed(),
+          error: err,
+        });
       }
-      const resolved = await reverseGeocodeCoords({ lat, lng, fetchFn });
-      sendJson(res, 200, resolved, { 'Cache-Control': 'public, max-age=300' });
       return;
     }
 
@@ -168,13 +265,15 @@ export function createAppServer({
             'Retry-After': String(limitCheck.retryAfterSeconds),
             'X-RateLimit-Limit': String(limitCheck.limit),
             'X-RateLimit-Remaining': '0',
+            'X-Request-Id': correlationId,
           },
         );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 429, durationMs: elapsed() });
         return;
       }
 
       try {
-        const body = await readJsonBody(req, 64 * 1024);
+        const body = await readJsonBody(req, appConfig.limits.maxJsonBodyBytes);
         const result = await computeDrivingRoute({
           origin: body?.origin,
           destination: body?.destination,
@@ -186,14 +285,34 @@ export function createAppServer({
         sendJson(res, 200, result, {
           'X-RateLimit-Limit': String(limitCheck.limit),
           'X-RateLimit-Remaining': String(limitCheck.remaining),
+          'X-Request-Id': correlationId,
+        });
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode: 200,
+          durationMs: elapsed(),
+          rateLimitRemaining: limitCheck.remaining,
         });
       } catch (err) {
         const statusCode = err.statusCode || 500;
-        sendJson(res, statusCode, {
-          error:
-            statusCode >= 500
-              ? 'Unable to fetch driving distance right now. You can enter distance manually.'
-              : err.message,
+        sendJson(
+          res,
+          statusCode,
+          {
+            error:
+              statusCode >= 500
+                ? 'Unable to fetch driving distance right now. You can enter distance manually.'
+                : err.message,
+          },
+          { 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode,
+          durationMs: elapsed(),
+          error: err,
         });
       }
       return;
@@ -202,7 +321,9 @@ export function createAppServer({
     if (method === 'GET' && (pathname === '/api/config' || pathname === '/config/tariff.json')) {
       sendJson(res, 200, tariffConfig, {
         'Cache-Control': 'public, max-age=300',
+        'X-Request-Id': correlationId,
       });
+      reqLogger.logRequest({ method, url: pathname, statusCode: 200, durationMs: elapsed() });
       return;
     }
 
@@ -220,16 +341,29 @@ export function createAppServer({
             'Retry-After': String(limitCheck.retryAfterSeconds),
             'X-RateLimit-Limit': String(limitCheck.limit),
             'X-RateLimit-Remaining': '0',
+            'X-Request-Id': correlationId,
           },
         );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 429, durationMs: elapsed() });
         return;
       }
 
       try {
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, appConfig.limits.maxOcrBodyBytes);
         const validated = validateOcrPayload(body);
         if (!validated.ok) {
-          sendJson(res, validated.status, { error: validated.error });
+          sendJson(
+            res,
+            validated.status,
+            { error: validated.error },
+            { 'X-Request-Id': correlationId },
+          );
+          reqLogger.logRequest({
+            method,
+            url: pathname,
+            statusCode: validated.status,
+            durationMs: elapsed(),
+          });
           return;
         }
 
@@ -239,26 +373,48 @@ export function createAppServer({
           apiKey,
           model,
           fetchFn,
+          logger: reqLogger,
         });
 
         sendJson(res, 200, result, {
           'X-RateLimit-Limit': String(limitCheck.limit),
           'X-RateLimit-Remaining': String(limitCheck.remaining),
+          'X-Request-Id': correlationId,
+        });
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode: 200,
+          durationMs: elapsed(),
+          rateLimitRemaining: limitCheck.remaining,
         });
       } catch (err) {
         const statusCode = err.statusCode || 500;
-        sendJson(res, statusCode, {
-          error:
-            statusCode >= 500 && statusCode !== 503
-              ? 'Unable to process meter photo right now. Please enter the meter reading manually.'
-              : err.message,
+        sendJson(
+          res,
+          statusCode,
+          {
+            error:
+              statusCode >= 500 && statusCode !== 503
+                ? 'Unable to process meter photo right now. Please enter the meter reading manually.'
+                : err.message,
+          },
+          { 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({
+          method,
+          url: pathname,
+          statusCode,
+          durationMs: elapsed(),
+          error: err,
         });
       }
       return;
     }
 
     if (method !== 'GET' && method !== 'HEAD') {
-      sendJson(res, 405, { error: 'Method not allowed' });
+      sendJson(res, 405, { error: 'Method not allowed' }, { 'X-Request-Id': correlationId });
+      reqLogger.logRequest({ method, url: pathname, statusCode: 405, durationMs: elapsed() });
       return;
     }
 
@@ -267,7 +423,8 @@ export function createAppServer({
     const resolvedPath = path.resolve(PUBLIC_DIR, relativePath);
 
     if (!resolvedPath.startsWith(PUBLIC_DIR + path.sep) && resolvedPath !== PUBLIC_DIR) {
-      sendJson(res, 403, { error: 'Forbidden' });
+      sendJson(res, 403, { error: 'Forbidden' }, { 'X-Request-Id': correlationId });
+      reqLogger.logRequest({ method, url: pathname, statusCode: 403, durationMs: elapsed() });
       return;
     }
 
@@ -297,10 +454,15 @@ export function createAppServer({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const port = Number(process.env.PORT || 8080);
+  const appConfig = loadAppConfig(process.env);
   const tariffConfig = await loadTariffConfig();
-  const server = createAppServer({ tariffConfig });
-  server.listen(port, () => {
-    console.log(`MeterCheck Pune listening on http://localhost:${port}`);
+  const server = createAppServer({ tariffConfig, appConfig });
+  server.listen(appConfig.port, () => {
+    defaultLogger.info('server.started', {
+      port: appConfig.port,
+      url: `http://localhost:${appConfig.port}`,
+      ocrConfigured: appConfig.credentialsConfigured.geminiApiKey,
+      mapsProvider: appConfig.credentialsConfigured.googleMapsApiKey ? 'google' : 'osm-osrm',
+    });
   });
 }
