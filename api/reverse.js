@@ -4,7 +4,7 @@
  * Includes full try/catch error handling, correlation ID propagation, and rate limiting.
  */
 
-import { defaultAppConfig } from '../config/app-config.js';
+import { defaultAppConfig, getServerCredentials } from '../config/app-config.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { reverseGeocodeCoords } from '../lib/maps-service.js';
 import { getClientIp, sendJson } from '../lib/http-helpers.js';
@@ -16,10 +16,13 @@ const defaultReverseLimiter = new SlidingWindowRateLimiter({
 });
 
 export function createReverseHandler({
+  mapsApiKey = getServerCredentials().googleMapsApiKey,
+  apiKey,
   fetchFn = fetch,
   rateLimiter = defaultReverseLimiter,
   logger = defaultLogger,
 } = {}) {
+  const resolvedMapsKey = apiKey !== undefined ? apiKey : mapsApiKey;
   return async function reverseHandler(req, res) {
     const elapsed = startTimer();
     const correlationId = resolveCorrelationId(req);
@@ -64,7 +67,7 @@ export function createReverseHandler({
         return;
       }
 
-      const resolved = await reverseGeocodeCoords({ lat, lng, fetchFn });
+      const resolved = await reverseGeocodeCoords({ lat, lng, apiKey: resolvedMapsKey, fetchFn });
       sendJson(res, 200, resolved, {
         'Cache-Control': 'public, max-age=300',
         'X-Request-Id': correlationId,

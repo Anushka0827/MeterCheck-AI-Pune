@@ -14,6 +14,9 @@ import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
 import { computeDrivingRoute, reverseGeocodeCoords, searchPlaces } from '../lib/maps-service.js';
 import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
+import { createPlateOcrHandler } from '../api/ocr-plate.js';
+import { createAgentAssistHandler } from '../api/agent-assist.js';
+import { createVoiceSessionHandler } from '../api/voice-session.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +30,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -104,6 +108,7 @@ export function createAppServer({
   apiKey = getServerCredentials(process.env).geminiApiKey,
   mapsApiKey = getServerCredentials(process.env).googleMapsApiKey,
   model = appConfig.gemini.ocrModel,
+  agentModel,
   fetchFn = fetch,
   logger = defaultLogger,
   rateLimiter = new SlidingWindowRateLimiter({
@@ -114,7 +119,45 @@ export function createAppServer({
     windowMs: appConfig.limits.rateLimits.maps.windowMs,
     maxRequests: appConfig.limits.rateLimits.maps.maxRequests,
   }),
+  agentRateLimiter = new SlidingWindowRateLimiter({
+    windowMs: appConfig.limits.rateLimits.agent.windowMs,
+    maxRequests: appConfig.limits.rateLimits.agent.maxRequests,
+  }),
+  voiceRateLimiter = new SlidingWindowRateLimiter({
+    windowMs: appConfig.limits.rateLimits.voice.windowMs,
+    maxRequests: appConfig.limits.rateLimits.voice.maxRequests,
+  }),
 } = {}) {
+  const resolvedAgentModel =
+    agentModel || (model !== appConfig.gemini.ocrModel ? model : appConfig.gemini.agentModel);
+
+  const plateOcrHandler = createPlateOcrHandler({
+    apiKey,
+    model,
+    fetchFn,
+    rateLimiter,
+    logger,
+  });
+
+  const agentAssistHandler = createAgentAssistHandler({
+    apiKey,
+    mapsApiKey,
+    model: resolvedAgentModel,
+    fetchFn,
+    rateLimiter: agentRateLimiter,
+    logger,
+    maxBodyBytes: appConfig.limits.maxJsonBodyBytes,
+  });
+
+  const voiceSessionHandler = createVoiceSessionHandler({
+    apiKey,
+    mapsApiKey,
+    model,
+    fetchFn,
+    rateLimiter: voiceRateLimiter,
+    logger,
+  });
+
   return http.createServer(async (req, res) => {
     const elapsed = startTimer();
     const method = req.method || 'GET';
@@ -221,7 +264,7 @@ export function createAppServer({
           reqLogger.logRequest({ method, url: pathname, statusCode: 400, durationMs: elapsed() });
           return;
         }
-        const resolved = await reverseGeocodeCoords({ lat, lng, fetchFn });
+        const resolved = await reverseGeocodeCoords({ lat, lng, apiKey: mapsApiKey, fetchFn });
         sendJson(res, 200, resolved, {
           'Cache-Control': 'public, max-age=300',
           'X-Request-Id': correlationId,
@@ -251,7 +294,17 @@ export function createAppServer({
       return;
     }
 
-    if (method === 'POST' && pathname === '/api/route') {
+    if (pathname === '/api/route') {
+      if (method !== 'POST') {
+        sendJson(
+          res,
+          405,
+          { error: 'Method not allowed' },
+          { Allow: 'POST', 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 405, durationMs: elapsed() });
+        return;
+      }
       const clientIp = getClientIp(req);
       const limitCheck = mapsRateLimiter.consume(clientIp);
       if (!limitCheck.allowed) {
@@ -327,7 +380,17 @@ export function createAppServer({
       return;
     }
 
-    if (method === 'POST' && pathname === '/api/ocr-meter') {
+    if (pathname === '/api/ocr-meter') {
+      if (method !== 'POST') {
+        sendJson(
+          res,
+          405,
+          { error: 'Method not allowed' },
+          { Allow: 'POST', 'X-Request-Id': correlationId },
+        );
+        reqLogger.logRequest({ method, url: pathname, statusCode: 405, durationMs: elapsed() });
+        return;
+      }
       const clientIp = getClientIp(req);
       const limitCheck = rateLimiter.consume(clientIp);
       if (!limitCheck.allowed) {
@@ -412,6 +475,21 @@ export function createAppServer({
       return;
     }
 
+    if (pathname === '/api/ocr-plate') {
+      await plateOcrHandler(req, res);
+      return;
+    }
+
+    if (pathname === '/api/agent/assist' || pathname === '/api/agent-assist') {
+      await agentAssistHandler(req, res);
+      return;
+    }
+
+    if (pathname === '/api/agent/voice-session' || pathname === '/api/voice-session') {
+      await voiceSessionHandler(req, res);
+      return;
+    }
+
     if (method !== 'GET' && method !== 'HEAD') {
       sendJson(res, 405, { error: 'Method not allowed' }, { 'X-Request-Id': correlationId });
       reqLogger.logRequest({ method, url: pathname, statusCode: 405, durationMs: elapsed() });
@@ -435,11 +513,20 @@ export function createAppServer({
       const contentType = MIME_TYPES[ext] || 'application/octet-stream';
       const content = await fs.readFile(filePath);
 
+      const extraStaticHeaders =
+        pathname === '/sw.js'
+          ? {
+              'Service-Worker-Allowed': '/',
+              'Cache-Control': 'no-cache',
+            }
+          : {};
+
       res.writeHead(200, {
         'Content-Type': contentType,
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'strict-origin-when-cross-origin',
         'X-Frame-Options': 'DENY',
+        ...extraStaticHeaders,
       });
       if (method === 'HEAD') {
         res.end();

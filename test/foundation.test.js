@@ -61,7 +61,10 @@ test('loadAppConfig centralizes defaults, languages, flags, and never serializes
   assert.equal(cfg.gemini.ocrModel, VERIFIED_GEMINI_MODELS.flash);
   assert.equal(cfg.gemini.liveModel, VERIFIED_GEMINI_MODELS.liveNativeAudio);
   assert.equal(cfg.features.plateOcr, true);
-  assert.equal(cfg.features.agentAssist, false);
+  assert.equal(cfg.features.agentAssist, true);
+  assert.equal(cfg.features.voiceSession, true);
+  assert.equal(cfg.features.cabInvestigation, true);
+  assert.equal(loadAppConfig({ FEATURE_AGENT_ASSIST: 'false' }).features.agentAssist, false);
   assert.equal(cfg.retries.maxRetries, 3);
   assert.equal(cfg.credentialsConfigured.geminiApiKey, true);
   assert.equal(cfg.credentialsConfigured.googleMapsApiKey, true);

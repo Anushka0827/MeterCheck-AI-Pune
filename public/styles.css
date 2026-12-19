@@ -2053,14 +2053,542 @@ input:user-invalid {
   color: var(--text-muted);
 }
 
+/* Multilingual Switcher (EN | मराठी | हिंदी) */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-subtle);
+  gap: 0.15rem;
+}
+
+.lang-btn {
+  min-height: 38px;
+  min-width: 44px;
+  padding: 0.3rem 0.65rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-btn:hover {
+  background: var(--bg-surface);
+}
+
+.lang-btn.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* MeterCheck AI — Voice & Natural-Language Fare Investigator Card */
+.ai-investigator-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  border-top: 4px solid var(--accent);
+  background: var(--bg-slip);
+}
+
+.ai-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.ai-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 60ch;
+}
+
+.ai-spark-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.16rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--amber-fg);
+  border: 1px solid var(--amber-border);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ai-card-title {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.25;
+}
+
+.ai-card-sub {
+  margin: 0;
+}
+
+.voice-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.btn-voice {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--accent);
+  font-size: 0.88rem;
+  padding: 0.55rem 0.95rem;
+}
+
+.btn-voice:hover {
+  background: var(--accent-bg);
+}
+
+.btn-voice.is-listening {
+  background: var(--red-bg);
+  color: var(--red-fg);
+  border-color: var(--red-border);
+}
+
+.voice-stop-btn {
+  border-color: var(--red-border);
+  color: var(--red-fg);
+}
+
+.voice-status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0.2rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.voice-status-pill.is-listening {
+  background: var(--red-bg);
+  color: var(--red-fg);
+  border-color: var(--red-border);
+}
+
+.voice-status-pill.is-speaking {
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+  border-color: var(--amber-border);
+}
+
+.voice-status-pill.is-ok {
+  background: var(--green-bg);
+  color: var(--green-fg);
+  border-color: var(--green-border);
+}
+
+.ai-query-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+@media (min-width: 680px) {
+  .ai-query-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+.ai-submit-btn {
+  white-space: nowrap;
+}
+
+.ai-prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.chips-eyebrow {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-inline-end: 0.15rem;
+}
+
+.ai-prompt-chip {
+  text-align: start;
+  line-height: 1.35;
+  padding: 0.38rem 0.75rem;
+}
+
+.ai-error-banner {
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--red-border);
+  background: var(--red-bg);
+}
+
+/* AI Investigation Findings Box */
+.agent-findings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--amber-border);
+  background: var(--bg-surface);
+}
+
+.findings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.findings-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.findings-title-group .subsection-title {
+  margin: 0;
+}
+
+.classification-pill {
+  font-family: var(--font-mono);
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 0.14rem 0.52rem;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+.agent-summary-text {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.48;
+  text-wrap: pretty;
+}
+
+.agent-uncertainty-note {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border-inline-start: 3px solid var(--amber-border);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.findings-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.findings-label {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.citations-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+
+@media (min-width: 680px) {
+  .citations-grid {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+}
+
+.citation-card {
+  padding: 0.55rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.citation-title {
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.citation-detail {
+  font-size: 0.79rem;
+  color: var(--text-muted);
+}
+
+.agent-actions-list {
+  margin: 0;
+  padding-inline-start: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.88rem;
+}
+
+/* Auto-Rickshaw vs. Cab Segmented Mode Toggle */
+.mode-segmented {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.4rem;
+  padding: 0.3rem;
+  margin-block-end: 1.05rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-subtle);
+}
+
+@media (min-width: 520px) {
+  .mode-segmented {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.mode-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 48px;
+  padding: 0.55rem 0.85rem;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-seg-btn:hover {
+  background: var(--bg-surface);
+}
+
+.mode-seg-btn.is-active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+/* Cab Dispute Controls */
+.cab-fields-box {
+  border: 1.5px solid var(--amber-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  padding: 0.95rem 1rem;
+  margin-block-end: 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.cab-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.cab-box-head .subsection-title {
+  margin: 0;
+}
+
+.cab-guidance-tag {
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+  border: 1px solid var(--amber-border);
+}
+
+.cab-scope-note {
+  margin: 0;
+}
+
+.cab-checks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.check-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  min-height: 48px;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-color);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.check-card:hover {
+  border-color: var(--border-strong);
+}
+
+.check-card:has(input:checked) {
+  border-color: var(--red-border);
+  background: var(--red-bg);
+}
+
+.check-card input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+}
+
+.check-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.check-card-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.check-card-sub {
+  font-size: 0.79rem;
+  color: var(--text-muted);
+}
+
+.check-card:has(input:checked) .check-card-sub {
+  color: var(--red-fg);
+}
+
+/* Number Plate OCR Box */
+.plate-scan-box {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  padding: 0.85rem 0.95rem;
+  margin-block-end: 1rem;
+}
+
+.plate-upload-row {
+  margin-block: 0.6rem 0.15rem;
+}
+
+.upload-trigger-compact {
+  min-height: 52px;
+  padding: 0.55rem 0.85rem;
+}
+
+.rto-region-pill {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--amber-fg);
+  border: 1px solid var(--amber-border);
+}
+
+/* On-Ground Pune Commuter Intelligence Badges & Alerts */
+.on-ground-insights {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.on-ground-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.on-ground-item {
+  padding: 0.62rem 0.78rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  font-size: 0.83rem;
+  line-height: 1.42;
+  color: var(--text-primary);
+}
+
+.on-ground-item strong {
+  display: block;
+  margin-bottom: 0.14rem;
+  font-size: 0.82rem;
+}
+
+.on-ground-item.severity-alert {
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: var(--red-fg);
+}
+
+.on-ground-item.severity-warning {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-fg);
+}
+
+.on-ground-item.severity-info {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+}
+
 @media (pointer: coarse) {
   input[type="text"],
   input[type="tel"],
   input[type="datetime-local"],
   .btn,
   .stepper-btn,
-  .upload-trigger {
+  .upload-trigger,
+  .mode-seg-btn {
     min-height: 52px;
+  }
+
+  .lang-btn {
+    min-height: 44px;
+    min-width: 48px;
   }
 }
 
@@ -2069,7 +2597,10 @@ input:user-invalid {
   .meter-check-card,
   .panel,
   .figure-card,
-  .meter-bezel {
+  .meter-bezel,
+  .agent-findings-card,
+  .mode-seg-btn.is-active,
+  .lang-btn.is-active {
     border: 2px solid CanvasText;
   }
 }

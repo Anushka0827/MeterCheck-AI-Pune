@@ -196,10 +196,10 @@ export function loadAppConfig(env = process.env) {
 
     features: Object.freeze({
       meterOcr: parseBoolean(env.FEATURE_METER_OCR, true),
-      plateOcr: parseBoolean(env.FEATURE_PLATE_OCR, false),
-      agentAssist: parseBoolean(env.FEATURE_AGENT_ASSIST, false),
-      voiceSession: parseBoolean(env.FEATURE_VOICE_SESSION, false),
-      cabInvestigation: parseBoolean(env.FEATURE_CAB_INVESTIGATION, false),
+      plateOcr: parseBoolean(env.FEATURE_PLATE_OCR, true),
+      agentAssist: parseBoolean(env.FEATURE_AGENT_ASSIST, true),
+      voiceSession: parseBoolean(env.FEATURE_VOICE_SESSION, true),
+      cabInvestigation: parseBoolean(env.FEATURE_CAB_INVESTIGATION, true),
     }),
 
     logging: Object.freeze({

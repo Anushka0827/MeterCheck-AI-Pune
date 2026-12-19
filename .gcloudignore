@@ -1,0 +1,18 @@
+# Version control
+.git
+.gitignore
+
+# Secrets & local environment files (configured via Cloud Run env / Secret Manager)
+.env
+.env.*
+
+# Dependencies, tests, coverage & logs
+node_modules
+test
+coverage
+*.log
+npm-debug.log*
+
+# OS & platform artifacts
+.DS_Store
+.vercel

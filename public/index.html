@@ -2,8 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f59e0b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <script>
       try {
         var savedTheme = localStorage.getItem('color-scheme');
@@ -12,19 +15,22 @@
         }
       } catch (e) {}
     </script>
-    <title>MeterCheck Pune — Auto Fare Checker &amp; RTO Complaint Builder</title>
+    <title>MeterCheck AI — MeterCheck Pune Auto &amp; Cab Fare Verifier</title>
     <meta name="author" content="Anushka Nitin Ugale (@Anushka0827)" />
     <meta
       name="description"
-      content="Verify Pune &amp; Pimpri-Chinchwad auto fares under the 1 Sep 2026 RTO tariff, scan meter photos, and build a ready-to-send RTO WhatsApp complaint."
+      content="MeterCheck AI (MeterCheck Pune): Verify Pune &amp; PCMC 1 Sep 2026 auto-rickshaw tariffs, investigate cab disputes in English, Marathi &amp; Hindi, scan meter &amp; number plates, and build RTO WhatsApp complaints."
     />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/mobile-pwa.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer crossorigin=""></script>
   </head>
   <body>
-    <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+    <a href="#main-content" class="skip-link visually-hidden" data-i18n="nav.skip">Skip to main content</a>
 
     <header class="site-header">
       <div class="rickshaw-trim" aria-hidden="true"></div>
@@ -40,14 +46,41 @@
             </svg>
           </div>
           <div>
-            <p class="brand-name">MeterCheck Pune</p>
-            <p class="brand-sub">Pune &amp; PCMC Tariff • 1 Sep 2026</p>
+            <p class="brand-name">MeterCheck AI</p>
+            <p class="brand-sub" data-i18n="brand.sub">MeterCheck Pune &amp; PCMC • 1 Sep 2026</p>
           </div>
         </div>
 
         <nav class="header-nav" aria-label="Primary">
-          <a href="#ride-tester" class="nav-link">Test a ride</a>
-          <a href="#tariff-card" class="nav-link">Tariff</a>
+          <a href="#ride-tester" class="nav-link" data-i18n="nav.testRide">Test a ride</a>
+          <a href="#tariff-card" class="nav-link" data-i18n="nav.tariff">Tariff</a>
+
+          <div class="lang-switcher" role="group" aria-label="Language selector">
+            <button
+              id="lang-en"
+              type="button"
+              class="lang-btn is-active"
+              data-lang="en"
+              aria-pressed="true"
+            >EN</button>
+            <button
+              id="lang-mr"
+              type="button"
+              class="lang-btn"
+              data-lang="mr"
+              lang="mr"
+              aria-pressed="false"
+            >मराठी</button>
+            <button
+              id="lang-hi"
+              type="button"
+              class="lang-btn"
+              data-lang="hi"
+              lang="hi"
+              aria-pressed="false"
+            >हिंदी</button>
+          </div>
+
           <button
             id="theme-toggle"
             type="button"
@@ -58,14 +91,14 @@
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
               </svg>
-              <span>Dark</span>
+              <span data-i18n="theme.dark">Dark</span>
             </span>
             <span class="theme-option theme-option-to-light">
               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="4"/>
                 <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
               </svg>
-              <span>Light</span>
+              <span data-i18n="theme.light">Light</span>
             </span>
           </button>
         </nav>
@@ -77,29 +110,29 @@
       <section class="panel overview-panel" aria-labelledby="page-title">
         <div class="hero-top">
           <div class="hero-main">
-            <p class="hero-kicker">PUNE &amp; PCMC AUTO FARE VERIFIER</p>
-            <h1 id="page-title" tabindex="-1">Know the fair Pune auto fare in seconds</h1>
-            <p class="hero-copy">
-              Check driver quotes against the <strong>1 Sep 2026 RTO tariff</strong>, detect unrecalibrated meters, and send a WhatsApp complaint with evidence.
+            <p class="hero-kicker" data-i18n="hero.kicker">PUNE &amp; PCMC AUTO &amp; CAB FARE INVESTIGATOR</p>
+            <h1 id="page-title" tabindex="-1" data-i18n="hero.title">Know the fair Pune auto &amp; cab fare in seconds</h1>
+            <p class="hero-copy" data-i18n="hero.copy">
+              Verify driver quotes against the official 1 Sep 2026 Pune RTO tariff, investigate cab surcharges in English, मराठी, or हिंदी, scan meters &amp; number plates, and draft an RTO WhatsApp complaint.
             </p>
 
             <div class="hero-cta-row">
-              <a href="#ride-tester" class="btn btn-primary">Test a ride below ↓</a>
-              <a href="#tariff-card" class="btn btn-secondary">Tariff rates</a>
+              <a href="#ride-tester" class="btn btn-primary" data-i18n="hero.ctaPrimary">Investigate a ride ↓</a>
+              <a href="#tariff-card" class="btn btn-secondary" data-i18n="hero.ctaSecondary">Tariff rates</a>
             </div>
 
             <div class="mini-stats-row" aria-label="Pune RTO enforcement stats">
               <div class="mini-stat">
                 <strong class="tabular">1,877 / 4,896</strong>
-                <span>autos found guilty (Apr–Dec 2025)</span>
+                <span data-i18n="hero.stat1">autos found guilty (Apr–Dec 2025)</span>
               </div>
               <div class="mini-stat">
                 <strong class="tabular">105</strong>
-                <span>licences suspended</span>
+                <span data-i18n="hero.stat2">licences suspended</span>
               </div>
               <div class="mini-stat">
                 <strong class="tabular">653</strong>
-                <span>RTO WhatsApp reports / yr</span>
+                <span data-i18n="hero.stat3">RTO WhatsApp reports / yr</span>
               </div>
             </div>
           </div>
@@ -111,32 +144,32 @@
               class="hero-photo"
               fetchpriority="high"
             />
-            <figcaption class="media-caption">
+            <figcaption class="media-caption" data-i18n="hero.caption">
               Pune &amp; PCMC autos • Cards valid until 28 Feb 2027
             </figcaption>
           </figure>
         </div>
 
-        <ol class="how-grid" aria-label="How MeterCheck Pune works">
+        <ol class="how-grid" aria-label="How MeterCheck AI works">
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">01</span>
             <div>
-              <h2 class="how-title">Enter trip or snap meter</h2>
-              <p class="how-desc">Distance, quote, or meter photo (never stored).</p>
+              <h2 class="how-title" data-i18n="how.step1Title">Speak, type, or snap</h2>
+              <p class="how-desc" data-i18n="how.step1Desc">Describe the dispute in EN/मराठी/हिंदी or scan meter &amp; plate photos (never stored).</p>
             </div>
           </li>
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">02</span>
             <div>
-              <h2 class="how-title">Instant tariff verdict</h2>
-              <p class="how-desc">1 Sep 2026 rates + old-meter guard until 28 Feb 2027.</p>
+              <h2 class="how-title" data-i18n="how.step2Title">Deterministic verdict</h2>
+              <p class="how-desc" data-i18n="how.step2Desc">Exact 1 Sep 2026 RTO math + cab surcharge &amp; old-meter guard until 28 Feb 2027.</p>
             </div>
           </li>
           <li class="how-card">
             <span class="how-num tabular" aria-hidden="true">03</span>
             <div>
-              <h2 class="how-title">Send to Pune RTO</h2>
-              <p class="how-desc">One-tap WhatsApp complaint with fare proof.</p>
+              <h2 class="how-title" data-i18n="how.step3Title">Send to Pune RTO</h2>
+              <p class="how-desc" data-i18n="how.step3Desc">One-tap WhatsApp complaint in your chosen language with fare &amp; plate proof.</p>
             </div>
           </li>
         </ol>
@@ -156,15 +189,15 @@
 
             <div class="scenario-compare" aria-label="Hinjewadi to Hadapsar fare comparison">
               <div class="compare-item">
-                <span class="compare-label">Meter tariff</span>
+                <span class="compare-label" data-i18n="scenario.meterTariff">Meter tariff</span>
                 <strong class="compare-val tabular">₹520</strong>
               </div>
               <div class="compare-item">
-                <span class="compare-label">Fair (+10%)</span>
+                <span class="compare-label" data-i18n="scenario.fairMargin">Fair (+10%)</span>
                 <strong class="compare-val tabular">₹572</strong>
               </div>
               <div class="compare-item compare-item-alert">
-                <span class="compare-label">Stand quote</span>
+                <span class="compare-label" data-i18n="scenario.standQuote">Stand quote</span>
                 <strong class="compare-val tabular">₹850</strong>
               </div>
             </div>
@@ -174,17 +207,17 @@
             <div class="scenario-head">
               <div>
                 <p class="scenario-eyebrow">EXAMPLE • HINJEWADI → HADAPSAR (26 KM)</p>
-                <h2 id="scenario-title" class="scenario-title">
+                <h2 id="scenario-title" class="scenario-title" data-i18n="scenario.title">
                   Quoted ₹850 off-meter for a ₹520 trip?
                 </h2>
               </div>
-              <button id="load-hinjewadi-btn" type="button" class="btn btn-secondary btn-sm">
+              <button id="load-hinjewadi-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="scenario.testBtn">
                 Test this trip ↓
               </button>
             </div>
 
             <div class="crowd-playbook">
-              <h3 class="crowd-title">What to do in overcrowded stands</h3>
+              <h3 class="crowd-title" data-i18n="scenario.playbookTitle">What to do in overcrowded stands</h3>
               <ul class="crowd-list">
                 <li><strong>Verify quietly:</strong> Check the ₹520 meter fare before replying.</li>
                 <li><strong>Walk 50 m past the gate:</strong> Hail a moving auto or pair Metro/PMPML + short hop.</li>
@@ -199,13 +232,141 @@
       <!-- BELOW: Interactive Ride Test -->
       <section id="ride-tester" class="tester-section" aria-labelledby="tester-heading">
         <div class="tester-header">
-          <h2 id="tester-heading" class="tester-title">Try the Fare Checker</h2>
-          <p class="hint">Pre-loaded with an example ride — edit any field or pick a preset.</p>
+          <h2 id="tester-heading" class="tester-title" data-i18n="tester.heading">MeterCheck AI — Fare &amp; Dispute Checker</h2>
+          <p class="hint" data-i18n="tester.hint">Ask by voice or text in Marathi, Hindi, or English — or edit trip details below for instant math.</p>
         </div>
+
+        <!-- MeterCheck AI — Voice & Natural-Language Fare Investigator Card -->
+        <section class="panel ai-investigator-card" aria-labelledby="ai-card-heading">
+          <div class="ai-card-header">
+            <div class="ai-title-wrap">
+              <span class="ai-spark-badge">AI + Deterministic Tools</span>
+              <h3 id="ai-card-heading" class="ai-card-title" data-i18n="ai.heading">
+                Voice &amp; Natural-Language Fare Investigator
+              </h3>
+              <p class="hint ai-card-sub" data-i18n="ai.sub">
+                Gemini extracts your route &amp; quote, runs official Pune RTO / cab checks, and never guesses arithmetic.
+              </p>
+            </div>
+
+            <div class="voice-controls-row">
+              <button
+                id="voice-mic-btn"
+                type="button"
+                class="btn btn-voice"
+                aria-pressed="false"
+              >
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" x2="12" y1="19" y2="22"/>
+                </svg>
+                <span id="voice-mic-label" data-i18n="ai.speakBtn">Speak (EN / मराठी / हिंदी)</span>
+              </button>
+
+              <button
+                id="voice-stop-btn"
+                type="button"
+                class="btn btn-ghost btn-sm voice-stop-btn"
+                hidden
+              >
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="5" y="5" width="14" height="14" rx="2"/>
+                </svg>
+                <span data-i18n="ai.stopBtn">Stop audio</span>
+              </button>
+
+              <span
+                id="voice-status-text"
+                class="voice-status-pill"
+                role="status"
+                aria-live="polite"
+                data-i18n="ai.voiceIdle"
+              >Voice ready</span>
+            </div>
+          </div>
+
+          <div class="ai-query-row">
+            <label for="agent-query-input" class="visually-hidden" data-i18n="ai.queryLabel">
+              Describe your auto or cab fare situation
+            </label>
+            <input
+              id="agent-query-input"
+              name="agentQuery"
+              type="text"
+              autocomplete="off"
+              enterkeyhint="send"
+              placeholder="Describe your ride in English, मराठी, or हिंदी (e.g. Swargate to Kothrud auto asking ₹180)…"
+              data-i18n-placeholder="ai.queryPlaceholder"
+            />
+            <button id="agent-submit-btn" type="button" class="btn btn-primary ai-submit-btn">
+              <span id="agent-submit-label" data-i18n="ai.investigateBtn">Investigate Fare</span>
+            </button>
+          </div>
+
+          <div class="ai-prompt-chips" role="group" aria-label="Sample multilingual queries">
+            <span class="chips-eyebrow" data-i18n="ai.tryPrompt">Try 1-tap:</span>
+            <button
+              type="button"
+              class="btn-chip ai-prompt-chip"
+              data-prompt-lang="mr"
+              data-prompt-mode="auto"
+              data-prompt-query="स्वारगेट ते कोथरूड ऑटोसाठी ड्रायव्हर १८० रुपये मागतोय"
+              lang="mr"
+            >
+              स्वारगेट ते कोथरूड ऑटोसाठी ड्रायव्हर १८० रुपये मागतोय
+            </button>
+            <button
+              type="button"
+              class="btn-chip ai-prompt-chip"
+              data-prompt-lang="hi"
+              data-prompt-mode="cab"
+              data-prompt-query="हिंजवडी से हडपसर कैब ड्राइवर AC के १०० एक्स्ट्रा मांग रहा है"
+              lang="hi"
+            >
+              हिंजवडी से हडपसर कैब ड्राइवर AC के १०० एक्स्ट्रा मांग रहा है
+            </button>
+            <button
+              type="button"
+              class="btn-chip ai-prompt-chip"
+              data-prompt-lang="en"
+              data-prompt-mode="auto"
+              data-prompt-query="6.2 km auto at 11:30 pm asking ₹220, meter shows ₹96"
+            >
+              6.2 km auto at 11:30 pm asking ₹220, meter shows ₹96
+            </button>
+          </div>
+
+          <div id="agent-error-banner" class="ocr-error ai-error-banner" role="alert" hidden></div>
+
+          <!-- AI Investigation Findings Box -->
+          <div id="agent-findings-card" class="agent-findings-card" aria-live="polite" hidden>
+            <div class="findings-head">
+              <div class="findings-title-group">
+                <h4 class="subsection-title" data-i18n="ai.findingsTitle">AI Investigation Findings</h4>
+                <span id="agent-classification-badge" class="classification-pill"></span>
+              </div>
+              <span id="agent-confidence-pill" class="confidence-pill"></span>
+            </div>
+
+            <p id="agent-summary-text" class="agent-summary-text"></p>
+            <p id="agent-uncertainty-note" class="agent-uncertainty-note" hidden></p>
+
+            <div id="agent-citations-wrap" class="findings-block" hidden>
+              <span class="findings-label" data-i18n="ai.citationsLabel">Verified Rules &amp; Sources</span>
+              <div id="agent-citations-list" class="citations-grid"></div>
+            </div>
+
+            <div id="agent-actions-wrap" class="findings-block" hidden>
+              <span class="findings-label" data-i18n="ai.actionsLabel">Recommended Next Steps</span>
+              <ul id="agent-actions-list" class="agent-actions-list"></ul>
+            </div>
+          </div>
+        </section>
 
         <div id="example-banner" class="example-banner" role="status">
           <div class="example-banner-text">
-            <span class="pill-badge">Example</span>
+            <span class="pill-badge" data-i18n="preset.badge">Example</span>
             <span id="example-banner-desc">
               <strong>6.2 km</strong> ride • <strong>₹170</strong> asked
             </span>
@@ -214,16 +375,38 @@
             <button id="preset-demo-btn" type="button" class="btn btn-chip">Demo (6.2 km / ₹170)</button>
             <button id="preset-night-btn" type="button" class="btn btn-chip">Night +25% (₹155)</button>
             <button id="preset-old-meter-btn" type="button" class="btn btn-chip">Old meter (₹98)</button>
-            <button id="clear-form-btn" type="button" class="btn btn-chip btn-chip-clear">Clear</button>
+            <button id="clear-form-btn" type="button" class="btn btn-chip btn-chip-clear" data-i18n="preset.clear">Clear</button>
           </div>
         </div>
 
         <div class="workspace-grid">
-          <!-- LEFT: Ride Form + Meter OCR -->
+          <!-- LEFT: Ride Form + Mode Toggle + Meter & Plate OCR -->
           <section class="panel form-panel" aria-labelledby="form-heading">
             <div class="panel-heading-row">
               <span class="step-badge tabular" aria-hidden="true">01</span>
-              <h3 id="form-heading" class="panel-title">Ride &amp; Meter Details</h3>
+              <h3 id="form-heading" class="panel-title" data-i18n="form.heading">Ride &amp; Dispute Details</h3>
+            </div>
+
+            <!-- Auto-Rickshaw vs. Cab Dispute Mode Toggle -->
+            <div class="mode-segmented" role="group" aria-label="Select vehicle dispute mode">
+              <button
+                id="mode-auto-btn"
+                type="button"
+                class="mode-seg-btn is-active"
+                aria-pressed="true"
+              >
+                <span aria-hidden="true">🛺</span>
+                <span data-i18n="mode.auto">Auto-Rickshaw (RTO Meter)</span>
+              </button>
+              <button
+                id="mode-cab-btn"
+                type="button"
+                class="mode-seg-btn"
+                aria-pressed="false"
+              >
+                <span aria-hidden="true">🚕</span>
+                <span data-i18n="mode.cab">Cab / App Ride Dispute</span>
+              </button>
             </div>
 
             <form id="ride-form" novalidate>
@@ -231,7 +414,7 @@
               <div class="route-finder-box">
                 <div class="route-finder-head">
                   <div class="meter-title-group">
-                    <h4 class="subsection-title">Pune Route Picker (OpenStreetMap)</h4>
+                    <h4 class="subsection-title" data-i18n="route.title">Pune Route Picker (OpenStreetMap)</h4>
                     <span class="optional-tag">Free • No key</span>
                   </div>
                   <div class="map-ext-links">
@@ -273,9 +456,9 @@
                     <div class="label-with-action">
                       <label for="pickup-input">
                         <span class="pin-dot pin-dot-pickup" aria-hidden="true"></span>
-                        Pickup
+                        <span data-i18n="route.pickup">Pickup</span>
                       </label>
-                      <button id="use-gps-btn" type="button" class="inline-action-btn">Use GPS</button>
+                      <button id="use-gps-btn" type="button" class="inline-action-btn" data-i18n="route.useGps">Use GPS</button>
                     </div>
                     <input
                       id="pickup-input"
@@ -287,6 +470,7 @@
                       aria-controls="pickup-dropdown"
                       autocomplete="off"
                       placeholder="Search Pune pickup or tap map"
+                      data-i18n-placeholder="route.pickupPlaceholder"
                     />
                     <ul id="pickup-dropdown" class="places-dropdown" role="listbox" aria-label="Pickup suggestions" hidden></ul>
                   </div>
@@ -302,7 +486,7 @@
                   <div class="field autocomplete-field">
                     <label for="drop-input">
                       <span class="pin-dot pin-dot-drop" aria-hidden="true"></span>
-                      Drop
+                      <span data-i18n="route.drop">Drop</span>
                     </label>
                     <input
                       id="drop-input"
@@ -314,6 +498,7 @@
                       aria-controls="drop-dropdown"
                       autocomplete="off"
                       placeholder="Search Pune drop or tap map"
+                      data-i18n-placeholder="route.dropPlaceholder"
                     />
                     <ul id="drop-dropdown" class="places-dropdown" role="listbox" aria-label="Drop suggestions" hidden></ul>
                   </div>
@@ -323,14 +508,14 @@
                   <div class="pin-mode-group" role="group" aria-label="Choose which pin map clicks place">
                     <button id="pin-mode-pickup" type="button" class="btn-chip is-active" aria-pressed="true">
                       <span class="pin-dot pin-dot-pickup" aria-hidden="true"></span>
-                      Tap map: Pickup
+                      <span data-i18n="route.tapPickup">Tap map: Pickup</span>
                     </button>
                     <button id="pin-mode-drop" type="button" class="btn-chip" aria-pressed="false">
                       <span class="pin-dot pin-dot-drop" aria-hidden="true"></span>
-                      Tap map: Drop
+                      <span data-i18n="route.tapDrop">Tap map: Drop</span>
                     </button>
                   </div>
-                  <button id="calc-route-btn" type="button" class="btn btn-secondary btn-sm">
+                  <button id="calc-route-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="route.recalc">
                     Recalculate
                   </button>
                 </div>
@@ -346,8 +531,11 @@
 
               <div class="field-row">
                 <div class="field">
-                  <label for="distance-input">Route distance <span class="req" aria-hidden="true">*</span></label>
-                  <span id="distance-hint" class="hint">Maps or odometer (e.g. 6.2)</span>
+                  <label for="distance-input">
+                    <span data-i18n="form.distance">Route distance</span>
+                    <span id="distance-req-star" class="req" aria-hidden="true">*</span>
+                  </label>
+                  <span id="distance-hint" class="hint" data-i18n="form.distanceHint">Maps or odometer (e.g. 6.2)</span>
                   <div class="input-affix">
                     <input
                       id="distance-input"
@@ -367,8 +555,11 @@
                 </div>
 
                 <div class="field">
-                  <label for="asked-input">Amount asked <span class="req" aria-hidden="true">*</span></label>
-                  <span id="asked-hint" class="hint">Fare quoted by driver</span>
+                  <label for="asked-input">
+                    <span data-i18n="form.asked">Amount asked</span>
+                    <span class="req" aria-hidden="true">*</span>
+                  </label>
+                  <span id="asked-hint" class="hint" data-i18n="form.askedHint">Fare quoted or demanded by driver</span>
                   <div class="input-affix">
                     <span class="affix-prefix" aria-hidden="true">₹</span>
                     <input
@@ -388,13 +579,67 @@
                 </div>
               </div>
 
+              <!-- CAB DISPUTE FIELDS GROUP (Shown when Cab Mode is active) -->
+              <div id="cab-fields-group" class="cab-fields-box" hidden>
+                <div class="cab-box-head">
+                  <h4 class="subsection-title" data-i18n="cab.heading">Cab / Aggregator Dispute Details</h4>
+                  <span class="cab-guidance-tag" data-i18n="cab.tag">Consumer &amp; Aggregator Guidance</span>
+                </div>
+                <p class="hint cab-scope-note" data-i18n="cab.scopeNote">
+                  App-cab fares are governed by upfront booking &amp; aggregator rules (not the auto-rickshaw RTO meter card). Enter your booked fare and flag any unauthorized demands:
+                </p>
+
+                <div class="field cab-upfront-field">
+                  <label for="cab-upfront-input">
+                    <span data-i18n="cab.upfrontLabel">Booked / Upfront App Fare ₹</span>
+                  </label>
+                  <span id="cab-upfront-hint" class="hint" data-i18n="cab.upfrontHint">Fare shown in Uber, Ola, Rapido, or prepaid receipt</span>
+                  <div class="input-affix">
+                    <span class="affix-prefix" aria-hidden="true">₹</span>
+                    <input
+                      id="cab-upfront-input"
+                      name="cabUpfrontFare"
+                      type="text"
+                      inputmode="decimal"
+                      enterkeyhint="next"
+                      autocomplete="off"
+                      aria-describedby="cab-upfront-hint cab-upfront-error"
+                      placeholder="e.g. 420"
+                      class="tabular"
+                    />
+                  </div>
+                  <span id="cab-upfront-error" class="field-error" role="alert" hidden></span>
+                </div>
+
+                <div class="cab-checks-list">
+                  <label class="check-card" for="cab-ac-checkbox">
+                    <input id="cab-ac-checkbox" name="cabAcExtra" type="checkbox" />
+                    <span class="check-card-copy">
+                      <span class="check-card-title" data-i18n="cab.acLabel">Driver demanded extra for AC / refused AC</span>
+                      <span class="check-card-sub" data-i18n="cab.acSub">AC is included in standard AC cab bookings; extra AC cash demands are unauthorized.</span>
+                    </span>
+                  </label>
+
+                  <label class="check-card" for="cab-offapp-checkbox">
+                    <input id="cab-offapp-checkbox" name="cabOffApp" type="checkbox" />
+                    <span class="check-card-copy">
+                      <span class="check-card-title" data-i18n="cab.offappLabel">Asked to cancel app / pay off-platform cash</span>
+                      <span class="check-card-sub" data-i18n="cab.offappSub">Off-app rides void live SOS tracking, trip insurance, and fare receipts.</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
               <div class="field-row">
                 <div class="field">
                   <div class="label-with-action">
-                    <label for="datetime-input">Ride date &amp; time <span class="req" aria-hidden="true">*</span></label>
-                    <button id="set-now-btn" type="button" class="inline-action-btn">Now</button>
+                    <label for="datetime-input">
+                      <span data-i18n="form.datetime">Ride date &amp; time</span>
+                      <span class="req" aria-hidden="true">*</span>
+                    </label>
+                    <button id="set-now-btn" type="button" class="inline-action-btn" data-i18n="form.now">Now</button>
                   </div>
-                  <span id="datetime-hint" class="hint">Sets day vs. night rate</span>
+                  <span id="datetime-hint" class="hint" data-i18n="form.datetimeHint">Sets day vs. night rate</span>
                   <input
                     id="datetime-input"
                     name="rideDateTime"
@@ -405,9 +650,9 @@
                   <span id="datetime-error" class="field-error" role="alert" hidden></span>
                 </div>
 
-                <div class="field">
-                  <label for="bags-input">Large bags (60×40 cm+)</label>
-                  <span id="bags-hint" class="hint">₹3 per piece</span>
+                <div id="auto-bags-field" class="field">
+                  <label for="bags-input" data-i18n="form.bags">Large bags (60×40 cm+)</label>
+                  <span id="bags-hint" class="hint" data-i18n="form.bagsHint">₹3 per piece</span>
                   <div class="stepper">
                     <button
                       id="bags-dec"
@@ -435,38 +680,41 @@
                 </div>
               </div>
 
-              <fieldset class="zone-fieldset">
-                <legend>Ride zone <span class="req" aria-hidden="true">*</span></legend>
+              <fieldset id="auto-zone-fieldset" class="zone-fieldset">
+                <legend>
+                  <span data-i18n="form.zone">Ride zone</span>
+                  <span class="req" aria-hidden="true">*</span>
+                </legend>
                 <div class="radio-group">
                   <div class="radio-card">
                     <input type="radio" id="zone-urban" name="zone" value="urban" checked />
                     <label for="zone-urban">
-                      <span class="radio-title">Inside city (Pune / PCMC)</span>
-                      <span class="radio-sub">Night +25% (12 am–5 am)</span>
+                      <span class="radio-title" data-i18n="form.zoneUrban">Inside city (Pune / PCMC)</span>
+                      <span class="radio-sub" data-i18n="form.zoneUrbanSub">Night +25% (12 am–5 am)</span>
                     </label>
                   </div>
                   <div class="radio-card">
                     <input type="radio" id="zone-rural" name="zone" value="rural" />
                     <label for="zone-rural">
-                      <span class="radio-title">Outside municipal limits</span>
-                      <span class="radio-sub">Night +40% (11 pm–5 am)</span>
+                      <span class="radio-title" data-i18n="form.zoneRural">Outside municipal limits</span>
+                      <span class="radio-sub" data-i18n="form.zoneRuralSub">Night +40% (11 pm–5 am)</span>
                     </label>
                   </div>
                 </div>
               </fieldset>
 
-              <div class="meter-box">
+              <div id="auto-meter-box" class="meter-box">
                 <div class="meter-box-header">
                   <div class="meter-title-group">
-                    <h4 class="subsection-title">Meter photo scan</h4>
-                    <span class="optional-tag">Optional</span>
+                    <h4 class="subsection-title" data-i18n="meter.scanTitle">Meter photo scan</h4>
+                    <span class="optional-tag" data-i18n="common.optional">Optional</span>
                   </div>
                   <span class="privacy-pill">
                     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
                       <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
-                    Never stored
+                    <span data-i18n="common.neverStored">Never stored</span>
                   </span>
                 </div>
 
@@ -479,7 +727,7 @@
                   />
                   <div class="sample-meter-copy">
                     <p class="hint">Snap a clear photo of the fare digits (like this ₹124 meter) or enter manually.</p>
-                    <button id="try-sample-meter-btn" type="button" class="inline-action-btn">
+                    <button id="try-sample-meter-btn" type="button" class="inline-action-btn" data-i18n="meter.trySample">
                       Try sample meter photo
                     </button>
                   </div>
@@ -494,7 +742,7 @@
                       </svg>
                     </span>
                     <span class="upload-copy">
-                      <span class="upload-title">Snap or upload meter photo</span>
+                      <span class="upload-title" data-i18n="meter.uploadTitle">Snap or upload meter photo</span>
                       <span class="upload-sub">JPEG, PNG, WebP, HEIC • Drag &amp; drop</span>
                     </span>
                   </label>
@@ -537,7 +785,7 @@
                 </div>
 
                 <div class="field meter-input-field">
-                  <label for="meter-input">Meter fare shown</label>
+                  <label for="meter-input" data-i18n="meter.readingLabel">Meter fare shown</label>
                   <div class="input-affix">
                     <span class="affix-prefix" aria-hidden="true">₹</span>
                     <input
@@ -556,15 +804,85 @@
                 </div>
               </div>
 
-              <details class="complaint-details">
+              <!-- Vehicle Number Plate OCR + Complaint Details (Open by default) -->
+              <details class="complaint-details" open>
                 <summary>
-                  <span>Vehicle no., route &amp; contact (for RTO)</span>
-                  <span class="summary-tag">Optional</span>
+                  <span data-i18n="plate.sectionSummary">Vehicle number plate scan, route &amp; contact (for RTO)</span>
+                  <span class="summary-tag" data-i18n="common.optional">Optional</span>
                 </summary>
                 <div class="details-body">
+                  <!-- Number Plate OCR Block -->
+                  <div class="plate-scan-box">
+                    <div class="meter-box-header">
+                      <div class="meter-title-group">
+                        <h4 class="subsection-title" data-i18n="plate.scanTitle">Number plate photo scan</h4>
+                        <span class="optional-tag">MH-12 / MH-14</span>
+                      </div>
+                      <span class="privacy-pill">
+                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                          <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+                          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                        </svg>
+                        <span data-i18n="common.neverStored">Never stored</span>
+                      </span>
+                    </div>
+
+                    <div id="plate-dropzone" class="ocr-upload-row plate-upload-row">
+                      <label for="plate-photo-input" class="upload-trigger upload-trigger-compact">
+                        <span class="upload-icon-wrap" aria-hidden="true">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="2" y="7" width="20" height="10" rx="2"/>
+                            <path d="M6 12h.01M10 12h8"/>
+                          </svg>
+                        </span>
+                        <span class="upload-copy">
+                          <span class="upload-title" data-i18n="plate.uploadTitle">Snap / upload number plate</span>
+                          <span class="upload-sub" data-i18n="plate.uploadSub">Auto-fills vehicle registration • Redacted from logs</span>
+                        </span>
+                      </label>
+                      <input
+                        id="plate-photo-input"
+                        name="platePhoto"
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        class="visually-hidden"
+                      />
+                      <button id="clear-plate-btn" type="button" class="btn btn-ghost btn-sm" hidden>
+                        Remove plate photo
+                      </button>
+                    </div>
+
+                    <div id="plate-preview-card" class="ocr-preview-card" hidden>
+                      <img
+                        id="plate-preview-img"
+                        alt="Uploaded vehicle number plate photo for character verification"
+                        class="ocr-preview-img"
+                      />
+                      <div class="ocr-status-col" aria-live="polite">
+                        <div id="plate-ocr-loading" hidden>
+                          <p class="ocr-status-title">Reading number plate with Gemini Vision…</p>
+                          <progress aria-label="Scanning vehicle number plate"></progress>
+                        </div>
+                        <div id="plate-ocr-result" hidden>
+                          <div class="ocr-result-head">
+                            <p id="plate-ocr-heading" class="ocr-status-title"></p>
+                            <span id="plate-confidence-pill" class="confidence-pill"></span>
+                            <span id="plate-rto-badge" class="rto-region-pill" hidden></span>
+                          </div>
+                          <p id="plate-ocr-note" class="ocr-note"></p>
+                          <p class="ocr-verify-warning" data-i18n="plate.verifyWarning">
+                            Verify plate characters against photo
+                          </p>
+                        </div>
+                        <div id="plate-ocr-error" class="ocr-error" role="alert" hidden></div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div class="field-row">
                     <div class="field">
-                      <label for="vehicle-input">Auto vehicle number</label>
+                      <label for="vehicle-input" data-i18n="form.vehicle">Vehicle registration number</label>
                       <input
                         id="vehicle-input"
                         name="vehicleNumber"
@@ -577,7 +895,7 @@
                       />
                     </div>
                     <div class="field">
-                      <label for="route-input">Route (Pickup → Drop)</label>
+                      <label for="route-input" data-i18n="form.route">Route (Pickup → Drop)</label>
                       <input
                         id="route-input"
                         name="route"
@@ -588,7 +906,7 @@
                   </div>
                   <div class="field-row">
                     <div class="field">
-                      <label for="name-input">Your name</label>
+                      <label for="name-input" data-i18n="form.name">Your name</label>
                       <input
                         id="name-input"
                         name="passengerName"
@@ -598,7 +916,7 @@
                       />
                     </div>
                     <div class="field">
-                      <label for="mobile-input">Your mobile</label>
+                      <label for="mobile-input" data-i18n="form.mobile">Your mobile</label>
                       <input
                         id="mobile-input"
                         name="passengerMobile"
@@ -621,7 +939,7 @@
               <div class="slip-head">
                 <span class="slip-label">
                   <span class="slip-dot" aria-hidden="true"></span>
-                  METER VERDICT
+                  <span id="slip-mode-label" data-i18n="slip.meterVerdict">METER VERDICT</span>
                 </span>
                 <span id="zone-night-badge" class="night-badge">Day rate • Inside city</span>
               </div>
@@ -637,19 +955,19 @@
               <div class="meter-bezel">
                 <div class="figures-grid">
                   <div class="figure-card">
-                    <span class="figure-label">Tariff fare</span>
+                    <span id="fig-tariff-label" class="figure-label" data-i18n="slip.tariffFare">Tariff fare</span>
                     <span id="fig-tariff" class="figure-value tabular">₹124</span>
-                    <span class="figure-sub">1 Sep 2026 rate</span>
+                    <span id="fig-tariff-sub" class="figure-sub">1 Sep 2026 rate</span>
                   </div>
 
                   <div class="figure-card">
-                    <span class="figure-label">Fair up to</span>
+                    <span id="fig-fair-label" class="figure-label" data-i18n="slip.fairUpTo">Fair up to</span>
                     <span id="fig-fair" class="figure-value tabular">₹136</span>
-                    <span class="figure-sub">+10% route margin*</span>
+                    <span id="fig-fair-sub" class="figure-sub">+10% route margin*</span>
                   </div>
 
                   <div class="figure-card figure-card-asked">
-                    <span class="figure-label">Asked</span>
+                    <span id="fig-asked-label" class="figure-label" data-i18n="slip.asked">Asked</span>
                     <span id="fig-asked" class="figure-value tabular">₹170</span>
                     <span id="fig-asked-diff" class="figure-sub">+₹46 vs tariff</span>
                   </div>
@@ -672,20 +990,22 @@
                 </div>
               </div>
 
-              <p class="rule-of-thumb-note">
+              <p id="slip-footnote" class="rule-of-thumb-note">
                 * +10% margin (<span id="fair-km-inline" class="tabular">6.82</span> km) is a rule of thumb, not law.
               </p>
 
               <div class="receipt-divider" aria-hidden="true"></div>
 
               <div class="breakdown-box">
-                <h4 class="subsection-title">Breakdown</h4>
+                <h4 class="subsection-title" data-i18n="slip.breakdown">Breakdown</h4>
                 <dl id="fare-breakdown" class="breakdown-list"></dl>
               </div>
 
+              <div id="on-ground-insights" class="on-ground-insights" aria-live="polite" hidden></div>
+
               <div id="meter-check-card" class="meter-check-card" aria-live="polite">
                 <div class="meter-check-head">
-                  <h4 class="subsection-title">Meter check</h4>
+                  <h4 id="meter-check-heading" class="subsection-title" data-i18n="slip.meterCheck">Meter check</h4>
                   <span id="meter-status-badge" class="meter-status-badge">Not entered</span>
                 </div>
                 <p id="meter-check-status" class="meter-check-msg">
@@ -695,7 +1015,7 @@
               </div>
 
               <a id="jump-complaint-btn" href="#complaint-heading" class="slip-cta-link">
-                <span>Send RTO WhatsApp complaint</span>
+                <span data-i18n="slip.sendComplaint">Send RTO WhatsApp complaint</span>
                 <span aria-hidden="true">↓</span>
               </a>
             </div>
@@ -709,17 +1029,17 @@
           <div class="panel-heading-row">
             <span class="step-badge tabular" aria-hidden="true">02</span>
             <div>
-              <h2 id="complaint-heading" class="panel-title">Pune RTO WhatsApp Complaint</h2>
-              <p class="hint">Edit below, then copy or open in WhatsApp. Attach an auto number-plate photo before sending.</p>
+              <h2 id="complaint-heading" class="panel-title" data-i18n="complaint.heading">Pune RTO WhatsApp Complaint</h2>
+              <p class="hint" data-i18n="complaint.hint">Generated in your selected language (EN / मराठी / हिंदी). Edit below, then copy or open in WhatsApp with your number-plate photo.</p>
             </div>
           </div>
-          <button id="reset-complaint-btn" type="button" class="btn btn-ghost btn-sm" hidden>
+          <button id="reset-complaint-btn" type="button" class="btn btn-ghost btn-sm" hidden data-i18n="complaint.reset">
             Reset text
           </button>
         </div>
 
         <div class="field">
-          <label for="complaint-text">Complaint message</label>
+          <label for="complaint-text" data-i18n="complaint.label">Complaint message</label>
           <textarea
             id="complaint-text"
             name="complaintText"
@@ -734,7 +1054,7 @@
               <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
               <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
             </svg>
-            <span>Copy</span>
+            <span data-i18n="complaint.copy">Copy</span>
           </button>
 
           <a
@@ -747,14 +1067,14 @@
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
             </svg>
-            <span>Open in WhatsApp (8275330101)</span>
+            <span data-i18n="complaint.whatsapp">Open in WhatsApp (8275330101)</span>
           </a>
 
           <span id="copy-status" class="copy-status" role="status" aria-live="polite"></span>
         </div>
 
-        <p class="rto-guidance-note">
-          <strong>Tip:</strong> Confirm WhatsApp <span class="tabular">8275330101</span> on the Pune RTO site and attach a photo showing the auto’s number plate.
+        <p class="rto-guidance-note" data-i18n="complaint.tip">
+          Tip: Confirm WhatsApp 8275330101 on the Pune RTO portal and attach a clear photo of the vehicle’s number plate before sending.
         </p>
       </section>
 
@@ -763,41 +1083,41 @@
         <article class="panel">
           <div class="panel-heading-row">
             <span class="step-badge tabular" aria-hidden="true">03</span>
-            <h2 class="panel-title">Verified Pune &amp; PCMC Tariff (1 Sep 2026)</h2>
+            <h2 class="panel-title" data-i18n="tariff.heading">Verified Pune &amp; PCMC Tariff (1 Sep 2026)</h2>
           </div>
           <div class="table-wrap">
             <table class="tariff-table">
-              <caption>Official auto-rickshaw fares effective 1 Sep 2026</caption>
+              <caption data-i18n="tariff.caption">Official auto-rickshaw fares effective 1 Sep 2026</caption>
               <thead>
                 <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Rate</th>
+                  <th scope="col" data-i18n="tariff.colItem">Item</th>
+                  <th scope="col" data-i18n="tariff.colRate">Rate</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row">First 1.5 km</th>
+                  <th scope="row" data-i18n="tariff.firstKm">First 1.5 km</th>
                   <td class="tabular">₹30</td>
                 </tr>
                 <tr>
-                  <th scope="row">Each extra km</th>
+                  <th scope="row" data-i18n="tariff.extraKm">Each extra km</th>
                   <td class="tabular">₹20 / km</td>
                 </tr>
                 <tr>
-                  <th scope="row">Night (inside city)</th>
+                  <th scope="row" data-i18n="tariff.nightUrban">Night (inside city)</th>
                   <td class="tabular">+25% (12 am – 5 am)</td>
                 </tr>
                 <tr>
-                  <th scope="row">Night (outside limits)</th>
+                  <th scope="row" data-i18n="tariff.nightRural">Night (outside limits)</th>
                   <td class="tabular">+40% (11 pm – 5 am)</td>
                 </tr>
                 <tr>
-                  <th scope="row">Luggage (60×40 cm+)</th>
+                  <th scope="row" data-i18n="tariff.luggage">Luggage (60×40 cm+)</th>
                   <td class="tabular">₹3 / piece</td>
                 </tr>
                 <tr>
-                  <th scope="row">Temporary tariff cards</th>
-                  <td>Valid until 28 Feb 2027</td>
+                  <th scope="row" data-i18n="tariff.cards">Temporary tariff cards</th>
+                  <td data-i18n="tariff.cardsVal">Valid until 28 Feb 2027</td>
                 </tr>
               </tbody>
             </table>
@@ -808,13 +1128,13 @@
         </article>
 
         <article class="panel context-panel">
-          <h2 class="panel-title">Scope &amp; Honest Limits</h2>
+          <h2 class="panel-title" data-i18n="limits.heading">Scope &amp; Honest Limits</h2>
           <div class="limits-box">
             <ul>
-              <li>Autos only (no waiting charges or app-cab tariffs).</li>
-              <li>+10% route margin is a rule of thumb, not law.</li>
-              <li>Always verify Gemini OCR readings against your photo.</li>
-              <li>Informational tool only, not legal advice; the RTO decides.</li>
+              <li data-i18n="limits.item1">Auto fares use official 1 Sep 2026 Pune RTO math; Cab mode provides transparent upfront-fare &amp; consumer guidance (not auto meter law).</li>
+              <li data-i18n="limits.item2">+10% route margin is a practical rule of thumb for traffic detours, not statutory law.</li>
+              <li data-i18n="limits.item3">Always verify Gemini Vision meter &amp; number-plate OCR readings against your photo.</li>
+              <li data-i18n="limits.item4">Informational verification tool only, not legal advice; enforcement rests with Pune RTO.</li>
             </ul>
           </div>
         </article>
@@ -822,7 +1142,7 @@
     </main>
 
     <footer class="site-footer container">
-      <p>MeterCheck Pune • Auto-rickshaws only • No accounts • Photos never stored • © 2026 Anushka Nitin Ugale</p>
+      <p>MeterCheck AI (MeterCheck Pune) • EN / मराठी / हिंदी • No accounts • Photos &amp; voice never stored • © 2026 Anushka Nitin Ugale</p>
     </footer>
 
     <script type="module" src="/js/app.js"></script>

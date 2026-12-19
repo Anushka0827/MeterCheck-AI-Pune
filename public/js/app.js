@@ -3,6 +3,15 @@ import {
   buildComplaint,
   evaluateRide,
 } from './tariff-engine.js';
+import {
+  applyTranslationsToDom,
+  buildMultilingualComplaint,
+  normalizeLanguage,
+  t,
+} from './i18n.js';
+import { createVoiceController } from './voice-client.js';
+import { analyzeOnGroundContext } from './pune-on-ground.js';
+import { initMobileMvp } from './pwa-mobile.js';
 
 const VERDICT_ICONS = {
   green: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
@@ -11,10 +20,51 @@ const VERDICT_ICONS = {
 };
 
 const METER_STATUS_LABELS = {
-  not_provided: 'Not entered',
-  unrecalibrated: 'Unrecalibrated',
-  flagged: 'Flagged',
-  aligned: 'Aligned',
+  en: {
+    not_provided: 'Not entered',
+    unrecalibrated: 'Unrecalibrated',
+    flagged: 'Flagged',
+    aligned: 'Aligned',
+    not_applicable: 'Cab Booking',
+  },
+  mr: {
+    not_provided: 'नोंदवलेले नाही',
+    unrecalibrated: 'जुने मीटर',
+    flagged: 'तफावत आढळली',
+    aligned: 'योग्य मीटर',
+    not_applicable: 'कॅब बुकिंग',
+  },
+  hi: {
+    not_provided: 'दर्ज नहीं',
+    unrecalibrated: 'पुराना मीटर',
+    flagged: 'संदिग्ध मीटर',
+    aligned: 'सही मीटर',
+    not_applicable: 'कैब बुकिंग',
+  },
+};
+
+const VERDICT_STATUS_I18N = {
+  en: {
+    within_tariff: 'WITHIN TARIFF',
+    above_tariff: 'ABOVE TARIFF',
+    overcharge: 'OVERCHARGE',
+    within_booking: 'WITHIN BOOKED FARE',
+    minor_variance: 'MINOR VARIANCE',
+  },
+  mr: {
+    within_tariff: 'योग्य भाडे (दराच्या आत)',
+    above_tariff: 'दरापेक्षा थोडे जास्त',
+    overcharge: 'जादा भाडे (ओव्हरचार्ज)',
+    within_booking: 'बुकिंग भाड्याच्या आत',
+    minor_variance: 'थोडा फरक (+१०% आत)',
+  },
+  hi: {
+    within_tariff: 'उचित किराया (दर के भीतर)',
+    above_tariff: 'दर से थोड़ा अधिक',
+    overcharge: 'अधिक किराया (ओवरचार्ज)',
+    within_booking: 'बुकिंग किराये के भीतर',
+    minor_variance: 'मामूली अंतर (+10% भीतर)',
+  },
 };
 
 function formatDateTimeLocal(date) {
@@ -30,6 +80,73 @@ function getTodayAtTimeLocal(hour, minute) {
   const now = new Date();
   now.setHours(hour, minute, 0, 0);
   return formatDateTimeLocal(now);
+}
+
+/**
+ * Pure client-side mirror of `lib/cab-dispute-rules.js` for zero-latency cab mode feedback.
+ * Clearly framed as consumer-protection & aggregator booking analysis (not auto RTO meter law).
+ */
+function evaluateCabModeClient({
+  distanceKm = null,
+  upfrontAppFare,
+  asked,
+  acSurchargeDemanded = false,
+  offAppDemand = false,
+}) {
+  const booked = Math.round(upfrontAppFare * 100) / 100;
+  const demanded = Math.round(asked * 100) / 100;
+  const fairLimit = Math.round(booked * 1.1);
+  const withinMax = booked + 5;
+  const aboveMax = Math.max(fairLimit, withinMax);
+
+  const flags = [];
+  if (acSurchargeDemanded) flags.push('unauthorized_ac_surcharge');
+  if (offAppDemand) flags.push('off_app_coercion');
+  if (demanded > fairLimit) flags.push('above_booked_fare');
+
+  let verdictCode;
+  let verdictLabel;
+  let verdictTone;
+
+  if (acSurchargeDemanded || offAppDemand || demanded > fairLimit) {
+    verdictCode = 'overcharge';
+    verdictLabel = 'Overcharge / Unauthorized Demand';
+    verdictTone = 'red';
+  } else if (demanded > withinMax) {
+    verdictCode = 'minor_variance';
+    verdictLabel = 'Above Booked Fare (Minor Variance)';
+    verdictTone = 'amber';
+  } else {
+    verdictCode = 'within_booking';
+    verdictLabel = 'Matches Booked Fare';
+    verdictTone = 'green';
+  }
+
+  return {
+    mode: 'cab',
+    distanceKm: Number.isFinite(distanceKm) && distanceKm > 0 ? distanceKm : null,
+    tariffFare: booked,
+    upfrontAppFare: booked,
+    fairLimit,
+    withinMax,
+    aboveMax,
+    asked: demanded,
+    overTariff: Math.round((demanded - booked) * 100) / 100,
+    overFairLimit: Math.max(0, Math.round((demanded - fairLimit) * 100) / 100),
+    verdictCode,
+    verdictLabel,
+    verdictTone,
+    flags,
+    meter: {
+      provided: false,
+      meter: null,
+      calibrated: null,
+      status: 'not_applicable',
+      flags: [],
+      message:
+        'Cab fares follow upfront booking & consumer rules (auto-rickshaw RTO meter card does not apply).',
+    },
+  };
 }
 
 const DEFAULT_PUNE_SUGGESTIONS = [
@@ -111,7 +228,7 @@ function buildGoogleMapsLink(origin, destination) {
 }
 
 /**
- * Resize an uploaded meter image client-side (max 1600px on longest side)
+ * Resize an uploaded meter/plate image client-side (max 1600px on longest side)
  * so phone camera uploads stay fast and well under the 5 MB limit.
  */
 async function prepareImageForUpload(file) {
@@ -173,10 +290,10 @@ function initThemeToggle() {
   };
 
   const applyMeta = (value) => {
-    meta.content = value || 'light dark';
+    if (meta) meta.content = value || 'light dark';
   };
 
-  toggleBtn.addEventListener('click', () => {
+  toggleBtn?.addEventListener('click', () => {
     const current = getCurrentRenderedTheme();
     const target = current === 'dark' ? 'light' : 'dark';
     const system = getSystemTheme();
@@ -217,6 +334,38 @@ async function init() {
   }
 
   const els = {
+    langBtns: document.querySelectorAll('.lang-btn'),
+    modeAutoBtn: document.getElementById('mode-auto-btn'),
+    modeCabBtn: document.getElementById('mode-cab-btn'),
+    cabFieldsGroup: document.getElementById('cab-fields-group'),
+    cabUpfront: document.getElementById('cab-upfront-input'),
+    cabUpfrontError: document.getElementById('cab-upfront-error'),
+    cabAcCheckbox: document.getElementById('cab-ac-checkbox'),
+    cabOffappCheckbox: document.getElementById('cab-offapp-checkbox'),
+    autoBagsField: document.getElementById('auto-bags-field'),
+    autoZoneFieldset: document.getElementById('auto-zone-fieldset'),
+    autoMeterBox: document.getElementById('auto-meter-box'),
+    distanceReqStar: document.getElementById('distance-req-star'),
+
+    voiceMicBtn: document.getElementById('voice-mic-btn'),
+    voiceMicLabel: document.getElementById('voice-mic-label'),
+    voiceStopBtn: document.getElementById('voice-stop-btn'),
+    voiceStatusText: document.getElementById('voice-status-text'),
+    agentQueryInput: document.getElementById('agent-query-input'),
+    agentSubmitBtn: document.getElementById('agent-submit-btn'),
+    agentSubmitLabel: document.getElementById('agent-submit-label'),
+    agentPromptChips: document.querySelectorAll('.ai-prompt-chip'),
+    agentErrorBanner: document.getElementById('agent-error-banner'),
+    agentFindingsCard: document.getElementById('agent-findings-card'),
+    agentClassificationBadge: document.getElementById('agent-classification-badge'),
+    agentConfidencePill: document.getElementById('agent-confidence-pill'),
+    agentSummaryText: document.getElementById('agent-summary-text'),
+    agentUncertaintyNote: document.getElementById('agent-uncertainty-note'),
+    agentCitationsWrap: document.getElementById('agent-citations-wrap'),
+    agentCitationsList: document.getElementById('agent-citations-list'),
+    agentActionsWrap: document.getElementById('agent-actions-wrap'),
+    agentActionsList: document.getElementById('agent-actions-list'),
+
     distance: document.getElementById('distance-input'),
     distanceError: document.getElementById('distance-error'),
     asked: document.getElementById('asked-input'),
@@ -235,6 +384,19 @@ async function init() {
     route: document.getElementById('route-input'),
     name: document.getElementById('name-input'),
     mobile: document.getElementById('mobile-input'),
+
+    plateDropzone: document.getElementById('plate-dropzone'),
+    platePhotoInput: document.getElementById('plate-photo-input'),
+    clearPlateBtn: document.getElementById('clear-plate-btn'),
+    platePreviewCard: document.getElementById('plate-preview-card'),
+    platePreviewImg: document.getElementById('plate-preview-img'),
+    plateOcrLoading: document.getElementById('plate-ocr-loading'),
+    plateOcrResult: document.getElementById('plate-ocr-result'),
+    plateOcrHeading: document.getElementById('plate-ocr-heading'),
+    plateConfidencePill: document.getElementById('plate-confidence-pill'),
+    plateRtoBadge: document.getElementById('plate-rto-badge'),
+    plateOcrNote: document.getElementById('plate-ocr-note'),
+    plateOcrError: document.getElementById('plate-ocr-error'),
 
     exampleBannerDesc: document.getElementById('example-banner-desc'),
     loadHinjewadiBtn: document.getElementById('load-hinjewadi-btn'),
@@ -272,13 +434,19 @@ async function init() {
     ocrResultNote: document.getElementById('ocr-result-note'),
     ocrError: document.getElementById('ocr-error'),
 
+    slipModeLabel: document.getElementById('slip-mode-label'),
     zoneNightBadge: document.getElementById('zone-night-badge'),
     verdictBanner: document.getElementById('verdict-banner'),
     verdictIcon: document.getElementById('verdict-icon'),
     verdictStatus: document.getElementById('verdict-status'),
     verdictSummary: document.getElementById('verdict-summary'),
+    figTariffLabel: document.getElementById('fig-tariff-label'),
     figTariff: document.getElementById('fig-tariff'),
+    figTariffSub: document.getElementById('fig-tariff-sub'),
+    figFairLabel: document.getElementById('fig-fair-label'),
     figFair: document.getElementById('fig-fair'),
+    figFairSub: document.getElementById('fig-fair-sub'),
+    figAskedLabel: document.getElementById('fig-asked-label'),
     figAsked: document.getElementById('fig-asked'),
     figAskedDiff: document.getElementById('fig-asked-diff'),
     fareGauge: document.getElementById('fare-gauge'),
@@ -289,8 +457,10 @@ async function init() {
     gaugePinLabel: document.getElementById('gauge-pin-label'),
     gaugeTickFair: document.getElementById('gauge-tick-fair'),
     gaugeTickAmber: document.getElementById('gauge-tick-amber'),
+    slipFootnote: document.getElementById('slip-footnote'),
     fairKmInline: document.getElementById('fair-km-inline'),
     fareBreakdown: document.getElementById('fare-breakdown'),
+    onGroundInsights: document.getElementById('on-ground-insights'),
     meterCheckCard: document.getElementById('meter-check-card'),
     meterStatusBadge: document.getElementById('meter-status-badge'),
     meterCheckStatus: document.getElementById('meter-check-status'),
@@ -304,12 +474,89 @@ async function init() {
     copyStatus: document.getElementById('copy-status'),
   };
 
-  // Pre-load the verified example values on first load
-  els.datetime.value = getTodayAtTimeLocal(14, 30);
-
+  let currentLang = 'en';
+  try {
+    currentLang = normalizeLanguage(localStorage.getItem('metercheck-lang') || 'en');
+  } catch {
+    currentLang = 'en';
+  }
+  let currentMode = 'auto';
+  let latestRouteBand = null;
   let complaintEditedManually = false;
 
+  // Pre-load verified example values on first load
+  els.datetime.value = getTodayAtTimeLocal(14, 30);
+
+  // Initialize installable mobile PWA shell, Live GPS Trip Odometer, and Evidence Card stamping
+  initMobileMvp({
+    onDistanceUpdate: () => {
+      render();
+    },
+  });
+
+  function setLanguage(nextLang) {
+    currentLang = normalizeLanguage(nextLang);
+    try {
+      localStorage.setItem('metercheck-lang', currentLang);
+    } catch {}
+    els.langBtns.forEach((btn) => {
+      const active = btn.dataset.lang === currentLang;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    applyTranslationsToDom(currentLang, document);
+    syncModeVisibility();
+    render();
+  }
+
+  function syncModeVisibility() {
+    const isCab = currentMode === 'cab';
+    els.modeAutoBtn?.classList.toggle('is-active', !isCab);
+    els.modeAutoBtn?.setAttribute('aria-pressed', String(!isCab));
+    els.modeCabBtn?.classList.toggle('is-active', isCab);
+    els.modeCabBtn?.setAttribute('aria-pressed', String(isCab));
+
+    if (els.cabFieldsGroup) els.cabFieldsGroup.hidden = !isCab;
+    if (els.autoBagsField) els.autoBagsField.hidden = isCab;
+    if (els.autoZoneFieldset) els.autoZoneFieldset.hidden = isCab;
+    if (els.autoMeterBox) els.autoMeterBox.hidden = isCab;
+    if (els.distanceReqStar) els.distanceReqStar.hidden = isCab;
+
+    if (els.slipModeLabel) {
+      els.slipModeLabel.textContent = isCab
+        ? t(currentLang, 'slip.cabVerdict', 'CAB VERDICT')
+        : t(currentLang, 'slip.meterVerdict', 'METER VERDICT');
+    }
+    if (els.figTariffLabel) {
+      els.figTariffLabel.textContent = isCab
+        ? t(currentLang, 'slip.bookedFare', 'Booked fare')
+        : t(currentLang, 'slip.tariffFare', 'Tariff fare');
+    }
+    if (els.figTariffSub) {
+      els.figTariffSub.textContent = isCab ? 'Upfront app receipt' : '1 Sep 2026 rate';
+    }
+  }
+
+  function setMode(nextMode) {
+    currentMode = nextMode === 'cab' ? 'cab' : 'auto';
+    if (currentMode === 'cab' && !els.cabUpfront.value.trim()) {
+      els.cabUpfront.value = '420';
+      if (els.asked.value.trim() === '170') {
+        els.asked.value = '520';
+      }
+    }
+    syncModeVisibility();
+    render();
+  }
+
+  els.langBtns.forEach((btn) => {
+    btn.addEventListener('click', () => setLanguage(btn.dataset.lang || 'en'));
+  });
+  els.modeAutoBtn?.addEventListener('click', () => setMode('auto'));
+  els.modeCabBtn?.addEventListener('click', () => setMode('cab'));
+
   function setFieldError(inputEl, errorEl, message) {
+    if (!inputEl || !errorEl) return;
     if (message) {
       inputEl.setAttribute('aria-invalid', 'true');
       errorEl.textContent = message;
@@ -322,6 +569,7 @@ async function init() {
   }
 
   function validateNumericField(inputEl, errorEl, { required, min, label }) {
+    if (!inputEl) return null;
     const raw = inputEl.value.trim();
     if (!raw) {
       if (required) {
@@ -351,15 +599,21 @@ async function init() {
     const hour = els.datetime.value ? Number(els.datetime.value.split('T')[1]?.split(':')[0]) : -1;
     const isNight = hour >= 0 && hour < 5;
 
-    const isDemo = d === '6.2' && a === '170' && m === '' && els.zoneUrban.checked && !isNight;
-    const isNightPreset = d === '6.2' && a === '155' && m === '' && els.zoneUrban.checked && isNight;
-    const isOldMeterPreset = d === '6.2' && a === '124' && m === '98' && els.zoneUrban.checked && !isNight;
+    const isDemo =
+      currentMode === 'auto' && d === '6.2' && a === '170' && m === '' && els.zoneUrban.checked && !isNight;
+    const isNightPreset =
+      currentMode === 'auto' && d === '6.2' && a === '155' && m === '' && els.zoneUrban.checked && isNight;
+    const isOldMeterPreset =
+      currentMode === 'auto' && d === '6.2' && a === '124' && m === '98' && els.zoneUrban.checked && !isNight;
 
     els.presetDemoBtn.classList.toggle('is-active', isDemo);
     els.presetNightBtn.classList.toggle('is-active', isNightPreset);
     els.presetOldMeterBtn.classList.toggle('is-active', isOldMeterPreset);
 
-    if (isDemo) {
+    if (currentMode === 'cab') {
+      els.exampleBannerDesc.textContent =
+        'Cab / Aggregator Dispute mode active — comparing driver demand against your booked app fare:';
+    } else if (isDemo) {
       els.exampleBannerDesc.innerHTML =
         'Pre-filled with a <strong>6.2 km</strong> ride where the driver asked <strong>₹170</strong> — edit any field or try a preset:';
     } else if (isNightPreset) {
@@ -394,21 +648,168 @@ async function init() {
     return `${base}${encodeURIComponent(text)}`;
   }
 
+  function renderOnGroundInsights(evaluation) {
+    if (!els.onGroundInsights) return;
+    if (currentMode !== 'auto') {
+      els.onGroundInsights.innerHTML = '';
+      els.onGroundInsights.hidden = true;
+      return;
+    }
+
+    try {
+      const ground = analyzeOnGroundContext(
+        {
+          evaluation,
+          routeBand: latestRouteBand,
+          vehicleNumber: els.vehicle.value.trim(),
+        },
+        tariffConfig,
+      );
+
+      if (!ground.actionableInsights || ground.actionableInsights.length === 0) {
+        els.onGroundInsights.innerHTML = '';
+        els.onGroundInsights.hidden = true;
+        return;
+      }
+
+      els.onGroundInsights.innerHTML = '';
+      for (const item of ground.actionableInsights) {
+        const div = document.createElement('div');
+        div.className = `on-ground-item severity-${item.severity || 'info'}`;
+        const localizedMsg = item.message?.[currentLang] || item.text;
+        div.textContent = localizedMsg;
+        els.onGroundInsights.appendChild(div);
+      }
+      els.onGroundInsights.hidden = false;
+    } catch {
+      els.onGroundInsights.hidden = true;
+    }
+  }
+
   function render() {
     syncPresetButtons();
 
     const dRaw = els.distance.value.trim();
     const aRaw = els.asked.value.trim();
     const mRaw = els.meter.value.trim();
+    const cabRaw = els.cabUpfront?.value.trim() || '';
 
     const dNum = dRaw ? Number(dRaw) : NaN;
     const aNum = aRaw ? Number(aRaw) : NaN;
     const mNum = mRaw ? Number(mRaw) : null;
+    const cabNum = cabRaw ? Number(cabRaw) : NaN;
 
     const validDistance = Number.isFinite(dNum) && dNum > 0;
     const validAsked = Number.isFinite(aNum) && aNum >= 0;
     const validDateTime = Boolean(els.datetime.value);
+    const validCabUpfront = Number.isFinite(cabNum) && cabNum > 0;
 
+    const statusLabels = METER_STATUS_LABELS[currentLang] || METER_STATUS_LABELS.en;
+    const verdictLabels = VERDICT_STATUS_I18N[currentLang] || VERDICT_STATUS_I18N.en;
+
+    if (currentMode === 'cab') {
+      if (!validCabUpfront || !validAsked) {
+        els.verdictBanner.className = 'verdict-banner verdict-amber';
+        els.verdictIcon.innerHTML = VERDICT_ICONS.amber;
+        els.verdictStatus.textContent = 'ENTER CAB DETAILS';
+        els.verdictSummary.textContent =
+          'Enter your upfront booked app fare and the amount demanded by the driver.';
+        els.figTariff.textContent = validCabUpfront ? `₹${cabNum}` : '—';
+        els.figFair.textContent = '—';
+        els.figAsked.textContent = validAsked ? `₹${aNum}` : '—';
+        els.figAskedDiff.textContent = 'Waiting for booked fare';
+        els.fareGauge.hidden = true;
+        els.fareBreakdown.innerHTML = '';
+        if (els.onGroundInsights) els.onGroundInsights.hidden = true;
+        return;
+      }
+
+      els.fareGauge.hidden = false;
+      const cabEval = evaluateCabModeClient({
+        distanceKm: validDistance ? dNum : null,
+        upfrontAppFare: cabNum,
+        asked: aNum,
+        acSurchargeDemanded: Boolean(els.cabAcCheckbox?.checked),
+        offAppDemand: Boolean(els.cabOffappCheckbox?.checked),
+      });
+
+      els.zoneNightBadge.textContent = 'Consumer & Aggregator Check';
+      els.verdictBanner.className = `verdict-banner verdict-${cabEval.verdictTone}`;
+      els.verdictIcon.innerHTML = VERDICT_ICONS[cabEval.verdictTone];
+      els.verdictStatus.textContent =
+        verdictLabels[cabEval.verdictCode] || cabEval.verdictLabel.toUpperCase();
+
+      if (cabEval.flags.includes('unauthorized_ac_surcharge')) {
+        els.verdictSummary.textContent =
+          'Unauthorized extra AC charge flagged — AC is included in standard AC cab bookings.';
+      } else if (cabEval.flags.includes('off_app_coercion')) {
+        els.verdictSummary.textContent =
+          'Off-platform payment coercion flagged — voids trip safety tracking & receipt.';
+      } else if (cabEval.verdictCode === 'overcharge') {
+        els.verdictSummary.textContent = `₹${cabEval.overFairLimit} above +10% booked fare variance`;
+      } else if (cabEval.verdictCode === 'minor_variance') {
+        els.verdictSummary.textContent = 'Within +10% variance (verify receipted tolls/parking)';
+      } else {
+        els.verdictSummary.textContent = 'Matches upfront booked app fare';
+      }
+
+      els.figTariff.textContent = `₹${cabEval.tariffFare}`;
+      els.figFair.textContent = `₹${cabEval.fairLimit}`;
+      els.figAsked.textContent = `₹${cabEval.asked}`;
+      els.figAskedDiff.textContent =
+        cabEval.overTariff > 0
+          ? `+₹${cabEval.overTariff} vs booked`
+          : cabEval.overTariff < 0
+            ? `₹${Math.abs(cabEval.overTariff)} below booked`
+            : 'Exact booked fare';
+
+      updateGauge(cabEval);
+      if (els.slipFootnote) {
+        els.slipFootnote.textContent =
+          '* Cab check compares demanded fare against your upfront app booking (+10% toll/detour variance), not auto RTO meter law.';
+      }
+
+      const cabRows = [
+        ['Upfront booked fare', `₹${cabEval.tariffFare}`],
+        ['Fair limit (+10% variance)', `₹${cabEval.fairLimit}`],
+        ['Extra AC demand', els.cabAcCheckbox?.checked ? 'Flagged (Unauthorized)' : 'No'],
+        ['Off-app cash coercion', els.cabOffappCheckbox?.checked ? 'Flagged (Risk)' : 'No'],
+        ['Amount demanded', `₹${cabEval.asked}`],
+      ];
+      els.fareBreakdown.innerHTML = cabRows
+        .map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`)
+        .join('');
+
+      if (els.onGroundInsights) els.onGroundInsights.hidden = true;
+      els.meterCheckCard.className = 'meter-check-card status-not_provided';
+      els.meterStatusBadge.textContent = statusLabels.not_applicable;
+      els.meterCheckStatus.textContent = cabEval.meter.message;
+      els.meterFlagsList.hidden = true;
+      els.jumpComplaintBtn.hidden = cabEval.verdictCode === 'within_booking';
+
+      const { message } = buildMultilingualComplaint(
+        {
+          evaluation: cabEval,
+          mode: 'cab',
+          language: currentLang,
+          vehicleNumber: els.vehicle.value,
+          route: els.route.value,
+          rideDateTime: els.datetime.value,
+          passengerName: els.name.value,
+          passengerMobile: els.mobile.value,
+        },
+        tariffConfig,
+      );
+
+      if (!complaintEditedManually) {
+        els.complaintText.value = message;
+      }
+      const whatsappBase = `https://wa.me/${tariffConfig.rto?.whatsappNumber || '918275330101'}?text=`;
+      els.whatsappLink.href = whatsappEditedUrl(whatsappBase, els.complaintText.value || message);
+      return;
+    }
+
+    // AUTO-RICKSHAW MODE (Official 1 Sep 2026 Pune & PCMC RTO Tariff)
     if (!validDistance || !validAsked || !validDateTime) {
       els.verdictBanner.className = 'verdict-banner verdict-amber';
       els.verdictIcon.innerHTML = VERDICT_ICONS.amber;
@@ -421,10 +822,10 @@ async function init() {
       els.figAskedDiff.textContent = 'Waiting for ride inputs';
       els.fareGauge.hidden = true;
       els.fareBreakdown.innerHTML = '';
+      if (els.onGroundInsights) els.onGroundInsights.hidden = true;
       els.meterCheckCard.className = 'meter-check-card status-not_provided';
-      els.meterStatusBadge.textContent = METER_STATUS_LABELS.not_provided;
-      els.meterCheckStatus.textContent =
-        'Enter ride details to evaluate meter calibration.';
+      els.meterStatusBadge.textContent = statusLabels.not_provided;
+      els.meterCheckStatus.textContent = 'Enter ride details to evaluate meter calibration.';
       els.meterFlagsList.hidden = true;
       return;
     }
@@ -454,7 +855,8 @@ async function init() {
 
     els.verdictBanner.className = `verdict-banner verdict-${evaluation.verdictTone}`;
     els.verdictIcon.innerHTML = VERDICT_ICONS[evaluation.verdictTone];
-    els.verdictStatus.textContent = evaluation.verdictLabel.toUpperCase();
+    els.verdictStatus.textContent =
+      verdictLabels[evaluation.verdictCode] || evaluation.verdictLabel.toUpperCase();
 
     if (evaluation.verdictCode === 'within_tariff') {
       els.verdictSummary.textContent =
@@ -478,7 +880,10 @@ async function init() {
           : 'Exact tariff';
 
     updateGauge(evaluation);
-    els.fairKmInline.textContent = evaluation.fairDistanceKm.toFixed(2).replace(/\.?0+$/, '');
+    if (els.slipFootnote) {
+      const fairKmText = evaluation.fairDistanceKm.toFixed(2).replace(/\.?0+$/, '');
+      els.slipFootnote.innerHTML = `* +10% margin (<span id="fair-km-inline" class="tabular">${fairKmText}</span> km) is a rule of thumb, not law.`;
+    }
 
     const extraKm = Math.max(0, evaluation.distanceKm - tariffConfig.baseFare.firstKm);
     const breakdownRows = [
@@ -499,9 +904,10 @@ async function init() {
       .map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`)
       .join('');
 
+    renderOnGroundInsights(evaluation);
+
     els.meterCheckCard.className = `meter-check-card status-${evaluation.meter.status}`;
-    els.meterStatusBadge.textContent =
-      METER_STATUS_LABELS[evaluation.meter.status] || 'Checked';
+    els.meterStatusBadge.textContent = statusLabels[evaluation.meter.status] || 'Checked';
     els.meterCheckStatus.textContent = evaluation.meter.message;
 
     if (evaluation.meter.flags.length > 0) {
@@ -516,17 +922,32 @@ async function init() {
 
     els.jumpComplaintBtn.hidden = evaluation.verdictCode === 'within_tariff';
 
-    const { message } = buildComplaint(
-      {
-        evaluation,
-        vehicleNumber: els.vehicle.value,
-        route: els.route.value,
-        rideDateTime: els.datetime.value,
-        passengerName: els.name.value,
-        passengerMobile: els.mobile.value,
-      },
-      tariffConfig,
-    );
+    const { message } =
+      currentLang === 'en'
+        ? buildComplaint(
+            {
+              evaluation,
+              vehicleNumber: els.vehicle.value,
+              route: els.route.value,
+              rideDateTime: els.datetime.value,
+              passengerName: els.name.value,
+              passengerMobile: els.mobile.value,
+            },
+            tariffConfig,
+          )
+        : buildMultilingualComplaint(
+            {
+              evaluation,
+              mode: 'auto',
+              language: currentLang,
+              vehicleNumber: els.vehicle.value,
+              route: els.route.value,
+              rideDateTime: els.datetime.value,
+              passengerName: els.name.value,
+              passengerMobile: els.mobile.value,
+            },
+            tariffConfig,
+          );
 
     if (!complaintEditedManually) {
       els.complaintText.value = message;
@@ -536,6 +957,8 @@ async function init() {
   }
 
   function applyPreset({ distance, asked, hour, minute, zone, bags, meter, route = '' }) {
+    currentMode = 'auto';
+    syncModeVisibility();
     els.distance.value = distance;
     els.asked.value = asked;
     els.datetime.value = getTodayAtTimeLocal(hour, minute);
@@ -555,10 +978,298 @@ async function init() {
     render();
   }
 
+  // Collect structured form context for /api/agent/assist and /api/agent/voice-session
+  function collectFormContext() {
+    const dVal = Number(els.distance.value.trim());
+    const aVal = Number(els.asked.value.trim());
+    const mVal = els.meter.value.trim() ? Number(els.meter.value.trim()) : null;
+    const cabVal = els.cabUpfront?.value.trim() ? Number(els.cabUpfront.value.trim()) : null;
+
+    return {
+      origin: els.pickup.value.trim(),
+      destination: els.drop.value.trim(),
+      distanceKm: Number.isFinite(dVal) && dVal > 0 ? dVal : null,
+      asked: Number.isFinite(aVal) && aVal >= 0 ? aVal : null,
+      meter: mVal !== null && Number.isFinite(mVal) && mVal >= 0 ? mVal : null,
+      upfrontAppFare: cabVal !== null && Number.isFinite(cabVal) && cabVal > 0 ? cabVal : null,
+      acSurchargeDemanded: Boolean(els.cabAcCheckbox?.checked),
+      offAppDemand: Boolean(els.cabOffappCheckbox?.checked),
+      rideDateTime: els.datetime.value || formatDateTimeLocal(new Date()),
+      zone: els.zoneRural.checked ? 'rural' : 'urban',
+      bags: Math.max(0, Math.floor(Number(els.bags.value || 0)) || 0),
+      vehicleNumber: els.vehicle.value.trim(),
+    };
+  }
+
+  // Apply AI / Voice investigation result into form inputs, findings card, and complaint
+  function applyAgentAssistResult(result) {
+    if (!result || typeof result !== 'object') return;
+
+    if (result.mode === 'cab' || result.mode === 'auto') {
+      currentMode = result.mode;
+      syncModeVisibility();
+    }
+
+    const ext = result.extractedParams || {};
+    if (ext.origin) els.pickup.value = ext.origin;
+    if (ext.destination) els.drop.value = ext.destination;
+    if (ext.origin && ext.destination) {
+      els.route.value = `${ext.origin} → ${ext.destination}`;
+    }
+    if (typeof ext.distanceKm === 'number' && Number.isFinite(ext.distanceKm) && ext.distanceKm > 0) {
+      els.distance.value = String(ext.distanceKm);
+      setFieldError(els.distance, els.distanceError, '');
+    }
+    if (typeof ext.asked === 'number' && Number.isFinite(ext.asked) && ext.asked >= 0) {
+      els.asked.value = String(ext.asked);
+      setFieldError(els.asked, els.askedError, '');
+    }
+    if (typeof ext.meter === 'number' && Number.isFinite(ext.meter) && ext.meter >= 0) {
+      els.meter.value = String(ext.meter);
+      setFieldError(els.meter, els.meterError, '');
+    }
+    if (
+      els.cabUpfront &&
+      typeof ext.upfrontAppFare === 'number' &&
+      Number.isFinite(ext.upfrontAppFare) &&
+      ext.upfrontAppFare > 0
+    ) {
+      els.cabUpfront.value = String(ext.upfrontAppFare);
+      setFieldError(els.cabUpfront, els.cabUpfrontError, '');
+    }
+    if (els.cabAcCheckbox && typeof ext.acSurchargeDemanded === 'boolean') {
+      els.cabAcCheckbox.checked = ext.acSurchargeDemanded;
+    }
+    if (els.cabOffappCheckbox && typeof ext.offAppDemand === 'boolean') {
+      els.cabOffappCheckbox.checked = ext.offAppDemand;
+    }
+    if (ext.zone === 'rural') els.zoneRural.checked = true;
+    else if (ext.zone === 'urban') els.zoneUrban.checked = true;
+    if (typeof ext.bags === 'number' && Number.isFinite(ext.bags)) {
+      els.bags.value = String(Math.max(0, Math.floor(ext.bags)));
+    }
+    if (typeof ext.rideDateTime === 'string' && ext.rideDateTime.includes('T')) {
+      els.datetime.value = ext.rideDateTime.slice(0, 16);
+    }
+    if (typeof ext.vehicleNumber === 'string' && ext.vehicleNumber.trim()) {
+      els.vehicle.value = ext.vehicleNumber.trim();
+    }
+
+    render();
+
+    if (result.complaintDraft?.message && !complaintEditedManually) {
+      els.complaintText.value = result.complaintDraft.message;
+      if (result.complaintDraft.whatsappUrl) {
+        els.whatsappLink.href = result.complaintDraft.whatsappUrl;
+      }
+    }
+
+    // Render AI Investigation Findings Box safely via textContent
+    if (els.agentFindingsCard) {
+      els.agentFindingsCard.hidden = false;
+      els.agentSummaryText.textContent = result.summary || '';
+
+      const disc = result.discrepancy || {};
+      els.agentClassificationBadge.textContent = String(
+        disc.classification || result.evaluation?.verdictCode || 'checked',
+      ).replace(/_/g, ' ');
+
+      const conf = ['high', 'medium', 'low'].includes(disc.confidence) ? disc.confidence : 'high';
+      els.agentConfidencePill.className = `confidence-pill confidence-${conf}`;
+      els.agentConfidencePill.textContent = `${conf} confidence`;
+
+      if (disc.uncertaintyNote) {
+        els.agentUncertaintyNote.textContent = disc.uncertaintyNote;
+        els.agentUncertaintyNote.hidden = false;
+      } else {
+        els.agentUncertaintyNote.hidden = true;
+      }
+
+      if (Array.isArray(result.citations) && result.citations.length > 0) {
+        els.agentCitationsList.innerHTML = '';
+        for (const cite of result.citations) {
+          const card = document.createElement('div');
+          card.className = 'citation-card';
+          const title = document.createElement('span');
+          title.className = 'citation-title';
+          title.textContent = cite.title || 'Official Rule';
+          const detail = document.createElement('span');
+          detail.className = 'citation-detail';
+          detail.textContent = cite.detail || '';
+          card.append(title, detail);
+          els.agentCitationsList.appendChild(card);
+        }
+        els.agentCitationsWrap.hidden = false;
+      } else {
+        els.agentCitationsWrap.hidden = true;
+      }
+
+      if (Array.isArray(result.recommendedActions) && result.recommendedActions.length > 0) {
+        els.agentActionsList.innerHTML = '';
+        for (const actionText of result.recommendedActions) {
+          const li = document.createElement('li');
+          li.textContent = actionText;
+          els.agentActionsList.appendChild(li);
+        }
+        els.agentActionsWrap.hidden = false;
+      } else {
+        els.agentActionsWrap.hidden = true;
+      }
+    }
+  }
+
+  async function runAgentInvestigation(overrideQuery) {
+    const query = (overrideQuery ?? els.agentQueryInput?.value ?? '').trim();
+    const context = collectFormContext();
+
+    const missingStructuredInputs =
+      currentMode === 'cab'
+        ? !context.upfrontAppFare || context.asked === null
+        : !context.distanceKm || context.asked === null;
+
+    if (!query && missingStructuredInputs) {
+      els.agentErrorBanner.textContent =
+        currentMode === 'cab'
+          ? 'Type or speak your cab dispute above, or enter booked app fare & amount asked below.'
+          : 'Type or speak your fare question above, or enter distance & amount asked below.';
+      els.agentErrorBanner.hidden = false;
+      return;
+    }
+
+    els.agentErrorBanner.hidden = true;
+    els.agentSubmitBtn.disabled = true;
+    const origLabel = els.agentSubmitLabel.textContent;
+    els.agentSubmitLabel.textContent = t(currentLang, 'voiceProcessing', 'Checking rules…');
+
+    try {
+      const response = await fetch('/api/agent/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: query || undefined,
+          language: currentLang,
+          mode: currentMode,
+          context,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        els.agentErrorBanner.textContent =
+          data.error || 'Could not run AI fare investigation. Instant tariff calculator remains active below.';
+        els.agentErrorBanner.hidden = false;
+        return;
+      }
+      applyAgentAssistResult(data);
+    } catch {
+      els.agentErrorBanner.textContent =
+        'Network offline — instant local Pune RTO tariff calculation remains active below.';
+      els.agentErrorBanner.hidden = false;
+    } finally {
+      els.agentSubmitBtn.disabled = false;
+      els.agentSubmitLabel.textContent = origLabel;
+    }
+  }
+
+  els.agentSubmitBtn?.addEventListener('click', () => runAgentInvestigation());
+  els.agentQueryInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runAgentInvestigation();
+    }
+  });
+
+  els.agentPromptChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const chipLang = chip.dataset.promptLang;
+      const chipMode = chip.dataset.promptMode;
+      const chipQuery = chip.dataset.promptQuery || '';
+      if (chipLang) setLanguage(chipLang);
+      if (chipMode) setMode(chipMode);
+      if (els.agentQueryInput) els.agentQueryInput.value = chipQuery;
+      if (chipMode === 'cab') {
+        if (els.cabUpfront && !els.cabUpfront.value.trim()) els.cabUpfront.value = '480';
+        if (els.asked) els.asked.value = '580';
+        if (els.cabAcCheckbox) els.cabAcCheckbox.checked = true;
+        render();
+      }
+      runAgentInvestigation(chipQuery);
+    });
+  });
+
+  // Multilingual Voice Controller (Web Speech API + MediaRecorder Gemini fallback)
+  const voiceController = createVoiceController({
+    getLanguage: () => currentLang,
+    getMode: () => currentMode,
+    getContext: () => collectFormContext(),
+    onStateChange: (state) => {
+      if (!els.voiceMicBtn || !els.voiceStatusText) return;
+      const isListening = state === 'listening' || state === 'recording';
+      const isSpeaking = state === 'speaking';
+      els.voiceMicBtn.classList.toggle('is-listening', isListening);
+      els.voiceMicBtn.setAttribute('aria-pressed', String(isListening));
+      if (els.voiceStopBtn) els.voiceStopBtn.hidden = !isSpeaking;
+
+      els.voiceStatusText.className = 'voice-status-pill';
+      if (isListening) {
+        els.voiceStatusText.classList.add('is-listening');
+        els.voiceStatusText.textContent = t(currentLang, 'voiceListening', 'Listening… Tap to stop');
+      } else if (state === 'processing') {
+        els.voiceStatusText.classList.add('is-speaking');
+        els.voiceStatusText.textContent = t(currentLang, 'voiceProcessing', 'Checking rules…');
+      } else if (isSpeaking) {
+        els.voiceStatusText.classList.add('is-speaking');
+        els.voiceStatusText.textContent = 'Speaking verdict…';
+      } else {
+        els.voiceStatusText.textContent = t(currentLang, 'ai.voiceIdle', 'Voice ready');
+      }
+    },
+    onTranscript: (text) => {
+      if (els.agentQueryInput && text) {
+        els.agentQueryInput.value = text;
+      }
+    },
+    onVoiceResult: (voiceRes) => {
+      if (voiceRes?.language && voiceRes.language !== currentLang) {
+        setLanguage(voiceRes.language);
+      }
+      if (voiceRes?.recognizedText && els.agentQueryInput) {
+        els.agentQueryInput.value = voiceRes.recognizedText;
+      }
+      if (voiceRes?.assistResult) {
+        applyAgentAssistResult(voiceRes.assistResult);
+      }
+      if (els.voiceStatusText) {
+        els.voiceStatusText.className = 'voice-status-pill is-ok';
+        els.voiceStatusText.textContent = 'Verdict ready';
+      }
+    },
+    onError: (err) => {
+      if (els.agentErrorBanner) {
+        els.agentErrorBanner.textContent =
+          err?.message || 'Voice capture unavailable — please type your fare question above.';
+        els.agentErrorBanner.hidden = false;
+      }
+    },
+  });
+
+  els.voiceMicBtn?.addEventListener('click', () => {
+    els.agentErrorBanner.hidden = true;
+    const state = voiceController.getState();
+    if (state === 'listening' || state === 'recording') {
+      voiceController.stopListening();
+    } else {
+      voiceController.startListening();
+    }
+  });
+
+  els.voiceStopBtn?.addEventListener('click', () => {
+    voiceController.stopSpeaking();
+  });
+
   // Validation timing: blur checks, input clears errors
   els.distance.addEventListener('blur', () => {
     validateNumericField(els.distance, els.distanceError, {
-      required: true,
+      required: currentMode === 'auto',
       min: 0.1,
       label: 'route distance (km)',
     });
@@ -583,6 +1294,22 @@ async function init() {
     }
     render();
   });
+
+  els.cabUpfront?.addEventListener('blur', () => {
+    validateNumericField(els.cabUpfront, els.cabUpfrontError, {
+      required: currentMode === 'cab',
+      min: 1,
+      label: 'booked app fare (₹)',
+    });
+  });
+  els.cabUpfront?.addEventListener('input', () => {
+    if (els.cabUpfront.value.trim() && Number(els.cabUpfront.value) > 0) {
+      setFieldError(els.cabUpfront, els.cabUpfrontError, '');
+    }
+    render();
+  });
+  els.cabAcCheckbox?.addEventListener('change', render);
+  els.cabOffappCheckbox?.addEventListener('change', render);
 
   els.meter.addEventListener('blur', () => {
     validateNumericField(els.meter, els.meterError, {
@@ -686,7 +1413,7 @@ async function init() {
     });
   }
 
-  async function reverseGeocodePin(lat, lng, target) {
+  async function reverseGeocodePin(lat, lng) {
     try {
       const res = await fetch(`/api/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
       if (!res.ok) return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
@@ -712,7 +1439,7 @@ async function init() {
     els.routeStatus.className = 'route-status';
     els.routeStatus.textContent = `Resolving ${target} location on OpenStreetMap…`;
 
-    const label = await reverseGeocodePin(coords.lat, coords.lng, target);
+    const label = await reverseGeocodePin(coords.lat, coords.lng);
     if (target === 'pickup') {
       els.pickup.value = label;
       if (autoSwitchMode && !els.drop.value.trim()) {
@@ -842,7 +1569,7 @@ async function init() {
 
     els.calcRouteBtn.disabled = true;
     els.routeStatus.className = 'route-status';
-    els.routeStatus.textContent = 'Calculating driving route via OpenStreetMap…';
+    els.routeStatus.textContent = 'Calculating driving route…';
 
     try {
       const response = await fetch('/api/route', {
@@ -864,6 +1591,13 @@ async function init() {
 
       if (data.originCoords) pickupCoords = data.originCoords;
       if (data.destinationCoords) dropCoords = data.destinationCoords;
+      latestRouteBand = data.routeBand || null;
+
+      if (data.suggestedZone?.zone === 'rural' && els.zoneRural) {
+        els.zoneRural.checked = true;
+      } else if (data.suggestedZone?.zone === 'urban' && els.zoneUrban) {
+        els.zoneUrban.checked = true;
+      }
 
       els.distance.value = String(data.distanceKm);
       setFieldError(els.distance, els.distanceError, '');
@@ -873,8 +1607,17 @@ async function init() {
 
       const providerLabel =
         data.provider === 'google-routes' ? 'Google Maps Routes' : 'OpenStreetMap + OSRM';
+      const bandSuffix =
+        latestRouteBand && latestRouteBand.alternativeCount > 1
+          ? ` (${latestRouteBand.minDistanceKm}–${latestRouteBand.maxDistanceKm} km across ${latestRouteBand.alternativeCount} routes)`
+          : '';
+      const trafficSuffix =
+        latestRouteBand && latestRouteBand.trafficDelayMinutes > 0
+          ? ` • +${latestRouteBand.trafficDelayMinutes} min traffic`
+          : '';
+      const zoneSuffix = data.suggestedZone?.reason ? ` • ${data.suggestedZone.reason}` : '';
       els.routeStatus.className = 'route-status is-ok';
-      els.routeStatus.textContent = `${data.distanceKm} km • ~${data.durationText} (${providerLabel})`;
+      els.routeStatus.textContent = `${data.distanceKm} km • ~${data.durationText}${bandSuffix}${trafficSuffix} (${providerLabel})${zoneSuffix}`;
 
       initInteractiveOsmMap();
       updateMapMarkers(data.encodedPolyline || '');
@@ -990,7 +1733,11 @@ async function init() {
           const res = await fetch(`/api/places?q=${encodeURIComponent(q)}`);
           if (!res.ok) return;
           const data = await res.json();
-          if (Array.isArray(data.suggestions) && data.suggestions.length > 0 && document.activeElement === inputEl) {
+          if (
+            Array.isArray(data.suggestions) &&
+            data.suggestions.length > 0 &&
+            document.activeElement === inputEl
+          ) {
             renderDropdown(data.suggestions);
           }
         } catch {
@@ -1124,6 +1871,9 @@ async function init() {
   els.clearFormBtn.addEventListener('click', () => {
     els.distance.value = '';
     els.asked.value = '';
+    if (els.cabUpfront) els.cabUpfront.value = '';
+    if (els.cabAcCheckbox) els.cabAcCheckbox.checked = false;
+    if (els.cabOffappCheckbox) els.cabOffappCheckbox.checked = false;
     els.datetime.value = formatDateTimeLocal(new Date());
     els.zoneUrban.checked = true;
     els.bags.value = '0';
@@ -1134,6 +1884,7 @@ async function init() {
     els.drop.value = '';
     pickupCoords = null;
     dropCoords = null;
+    latestRouteBand = null;
     setPinMode('pickup');
     updateMapMarkers();
     els.routeStatus.textContent =
@@ -1143,6 +1894,9 @@ async function init() {
     setFieldError(els.distance, els.distanceError, '');
     setFieldError(els.asked, els.askedError, '');
     setFieldError(els.meter, els.meterError, '');
+    setFieldError(els.cabUpfront, els.cabUpfrontError, '');
+    if (els.agentFindingsCard) els.agentFindingsCard.hidden = true;
+    if (els.agentErrorBanner) els.agentErrorBanner.hidden = true;
     complaintEditedManually = false;
     els.resetComplaintBtn.hidden = true;
     render();
@@ -1299,7 +2053,110 @@ async function init() {
     }
   });
 
-  render();
+  // Vehicle Number Plate OCR flow (`POST /api/ocr-plate`)
+  function resetPlateUi() {
+    if (!els.platePhotoInput) return;
+    els.platePhotoInput.value = '';
+    els.platePreviewCard.hidden = true;
+    els.platePreviewImg.removeAttribute('src');
+    els.clearPlateBtn.hidden = true;
+    els.plateOcrLoading.hidden = true;
+    els.plateOcrResult.hidden = true;
+    els.plateOcrError.hidden = true;
+    if (els.plateRtoBadge) els.plateRtoBadge.hidden = true;
+  }
+
+  async function processPlateFile(file) {
+    if (!file || !els.platePreviewCard) return;
+
+    els.platePreviewCard.hidden = false;
+    els.clearPlateBtn.hidden = false;
+    els.plateOcrLoading.hidden = false;
+    els.plateOcrResult.hidden = true;
+    els.plateOcrError.hidden = true;
+
+    try {
+      const prepared = await prepareImageForUpload(file);
+      els.platePreviewImg.src = prepared.previewUrl;
+
+      const response = await fetch('/api/ocr-plate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
+        }),
+      });
+
+      const data = await response.json();
+      els.plateOcrLoading.hidden = true;
+
+      if (!response.ok) {
+        els.plateOcrError.textContent =
+          data.error || 'Could not scan number plate photo. Please type the vehicle number manually.';
+        els.plateOcrError.hidden = false;
+        return;
+      }
+
+      els.plateOcrResult.hidden = false;
+      const conf = ['high', 'medium', 'low'].includes(data.confidence) ? data.confidence : 'low';
+      els.plateConfidencePill.className = `confidence-pill confidence-${conf}`;
+      els.plateConfidencePill.textContent = `${conf} confidence`;
+
+      if (typeof data.plate === 'string' && data.plate.length > 0) {
+        els.plateOcrHeading.textContent = `Detected plate: ${data.plate}`;
+        els.vehicle.value = data.plate;
+        if (els.plateRtoBadge && data.rtoCode) {
+          els.plateRtoBadge.textContent = data.isPuneRegion
+            ? `${data.rtoCode} • Pune/PCMC`
+            : data.rtoCode;
+          els.plateRtoBadge.hidden = false;
+        }
+        render();
+      } else {
+        els.plateOcrHeading.textContent = 'Unreadable number plate';
+        if (els.plateRtoBadge) els.plateRtoBadge.hidden = true;
+      }
+      els.plateOcrNote.textContent = data.note || '';
+    } catch (err) {
+      els.plateOcrLoading.hidden = true;
+      els.plateOcrError.textContent =
+        err.message || 'Plate scan failed. Please enter the vehicle number manually.';
+      els.plateOcrError.hidden = false;
+    }
+  }
+
+  els.clearPlateBtn?.addEventListener('click', resetPlateUi);
+  els.platePhotoInput?.addEventListener('change', () => {
+    const file = els.platePhotoInput.files?.[0];
+    if (file) processPlateFile(file);
+  });
+
+  if (els.plateDropzone) {
+    ['dragenter', 'dragover'].forEach((evt) => {
+      els.plateDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        els.plateDropzone.classList.add('is-dragover');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      els.plateDropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        els.plateDropzone.classList.remove('is-dragover');
+      });
+    });
+
+    els.plateDropzone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file && file.type.startsWith('image/')) {
+        processPlateFile(file);
+      }
+    });
+  }
+
+  // Apply initial language & render
+  setLanguage(currentLang);
 }
 
 init();
