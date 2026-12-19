@@ -389,7 +389,7 @@ test('processVoiceTurn transcribes Marathi audio via Gemini, calls injected assi
   });
 
   // Verify Gemini audio request contract
-  assert.ok(geminiRequestCaptured.url.includes('gemini-2.5-flash:generateContent'));
+  assert.ok(geminiRequestCaptured.url.includes('gemini-3.5-flash-lite:generateContent'));
   assert.equal(geminiRequestCaptured.body.generationConfig.temperature, 0.1);
   assert.equal(geminiRequestCaptured.body.generationConfig.responseMimeType, 'application/json');
   assert.deepEqual(geminiRequestCaptured.body.contents[0].parts[1].inline_data, {

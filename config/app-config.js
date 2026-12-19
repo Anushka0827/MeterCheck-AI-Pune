@@ -15,7 +15,7 @@ export const LANGUAGE_METADATA = Object.freeze({
 });
 
 export const VERIFIED_GEMINI_MODELS = Object.freeze({
-  flash: 'gemini-2.5-flash',
+  flash: 'gemini-3.5-flash-lite',
   liveNativeAudio: 'gemini-2.5-flash-native-audio-preview-12-2025',
 });
 
