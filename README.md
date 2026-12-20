@@ -51,11 +51,11 @@ Copy the complaint or open WhatsApp with the message pre-filled for the Pune RTO
 
 **Pune RTO WhatsApp:** [+91 82753 30101](https://wa.me/918275330101)
 
-### 5. OpenStreetMap Route Picker (Uber-Style Pin & Search)
+### 5. Google Maps Platform & OpenStreetMap Route Picker
 
-- Search Pickup & Drop locations with live Pune/PCMC autocomplete suggestions, tap **Use GPS**, or **tap/drag pins directly on the interactive OpenStreetMap**.
-- Automatically calculates driving distance (km) and ETA via **OpenStreetMap Nominatim + OSRM** (free, open-source, no API key required; optionally supports `GOOGLE_MAPS_API_KEY` for Google Routes/Places).
-- Includes direct **OpenStreetMap** and **Google Maps** direction links.
+- Search Pickup & Drop locations with live Pune/PCMC autocomplete suggestions, tap **Use current location**, or **drag pins directly on the interactive Google Map** (with automatic OpenStreetMap/Leaflet fallback when offline or unconfigured).
+- Automatically calculates road distance (km), traffic-aware ETA, and municipal surcharge zone (`urban` vs `rural`) via **Google Maps Platform (Routes, Places, Geocoding, Maps JS)** or OpenStreetMap Nominatim + OSRM fallback.
+- Includes opt-in **Google Cloud Firestore** journey history (`asia-south1`) with strict HMAC session isolation and PII/coordinate stripping.
 
 ### 6. Responsive Interface
 
@@ -104,10 +104,11 @@ The additional 10% route allowance is an estimation guideline, not an official t
 
 ## Technology Stack
 
-- **Backend:** Node.js
-- **AI / OCR:** Google Gemini API
-- **Frontend:** HTML, CSS, JavaScript
-- **Deployment:** Google Cloud Run, Mumbai
+- **Backend:** Node.js (ESM HTTP server & serverless handlers)
+- **AI / Voice / OCR:** Google Gemini API (`gemini-3.5-flash-lite`, `gemini-2.5-flash-preview-tts`, 10-tool function calling)
+- **Maps & Persistence:** Google Maps Platform + Google Cloud Firestore (with OSM/in-memory fallbacks)
+- **Frontend:** Progressive 8-screen mobile-first PWA (HTML, CSS, Vanilla ES Modules)
+- **Deployment:** Google Cloud Run (`asia-south1`, Mumbai)
 
 ---
 
@@ -122,8 +123,8 @@ The additional 10% route allowance is an estimation guideline, not an official t
 ### 1. Clone the Repository
 
 ```bash
-git clone --branch feature/gemini-sprints https://github.com/Anushka0827/MeterCheck.git
-cd MeterCheck
+git clone https://github.com/Anushka0827/MeterCheck-AI-Pune.git
+cd MeterCheck-AI-Pune
 ```
 
 ### 2. Install Dependencies
@@ -144,7 +145,7 @@ Add your Gemini API key:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-3.1-flash-lite
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 ### 4. Run Locally
