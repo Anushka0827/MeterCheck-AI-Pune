@@ -890,8 +890,11 @@ async function initApp() {
     complaintManuallyEdited = false;
     renderActiveScreen();
 
-    if (persist && profile.onboarded) {
-      pushProfileUpdate();
+    if (persist) {
+      persistLocalProfile();
+      if (profile.onboarded) {
+        pushProfileUpdate();
+      }
     }
   }
 
@@ -1601,7 +1604,7 @@ async function initApp() {
 
   els.splashLangBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
-      setPreferredLanguage(btn.dataset.lang || 'en', { persist: profile.onboarded });
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: true });
     });
   });
 
@@ -3031,6 +3034,9 @@ async function initApp() {
           getMode: () => journeyStore.getState().vehicleCategory,
           getContext: () => buildLegacyContextFromState(journeyStore.getState()),
           getJourneyState: () => journeyStore.getState(),
+          ttsEnabled: false,
+          silenceDurationMs: 900,
+          maxRecordingMs: 8500,
           maxClientRetries: 1,
           onStateChange: (state) => {
             const lang = profile.preferredLanguage;

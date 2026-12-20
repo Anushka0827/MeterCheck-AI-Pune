@@ -218,13 +218,13 @@ test('public/sw.js passes node --check and enforces offline shell + strict API p
 
   await harness.dispatchInstall();
   assert.equal(harness.skipWaitingCalled, true);
-  assert.ok(harness.cacheBuckets.has('metercheck-pwa-v2'));
+  assert.ok(harness.cacheBuckets.has('metercheck-pwa-v3'));
 
   await harness.dispatchActivate();
   assert.equal(harness.clientsClaimCalled, true);
   assert.equal(harness.cacheBuckets.has('metercheck-pwa-v0-old'), false);
 
-  const v2Store = harness.cacheBuckets.get('metercheck-pwa-v2');
+  const v2Store = harness.cacheBuckets.get('metercheck-pwa-v3');
   assert.ok(v2Store.has('/config/tariff.json'));
 
   // Online POST to /api/ocr-meter and /api/agent/assist must NEVER be cached
