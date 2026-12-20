@@ -1,15 +1,12 @@
+# MeterCheck AI · Pune & PCMC
 
-# MeterCheck Pune
+[Live website](https://metercheck-ai-352717451485.asia-south1.run.app/) · [Mobile web app](https://metercheck-ai-352717451485.asia-south1.run.app/?source=pwa)
 
-**Know your fare. Check your meter. Travel with confidence.**
+Built by Anushka Ugale for Gemini 4 Sprints, Pune Edition.
 
-**Live Demo:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
+MeterCheck compares the amount requested by an auto or cab driver with the meter or app fare. Choose English, Hindi or Marathi, speak or type a question, or scan a meter or plate photo. Review the detected values and decide whether to open an editable WhatsApp complaint draft.
 
-MeterCheck Pune is a mobile-first auto-rickshaw fare verification tool for Pune and Pimpri-Chinchwad. It helps passengers check whether an auto-rickshaw meter reading matches the applicable fare, identify potential overcharging, and prepare complaints for the Pune RTO.
-
-Featuring Gemini Vision-powered meter OCR, a tariff-based fare calculator, and a ready-to-send WhatsApp complaint generator.
-
----
+**Try it:** Select **Try voice mode**, tap the microphone and say “My app shows ₹120 and the driver wants ₹150.” Look for ₹30 extra. On mobile, open the mobile web app and choose Add to Home Screen to install it.
 
 ## Features
 
@@ -110,7 +107,7 @@ The additional 10% route allowance is an estimation guideline, not an official t
 - **Backend:** Node.js
 - **AI / OCR:** Google Gemini API
 - **Frontend:** HTML, CSS, JavaScript
-- **Deployment:** Vercel
+- **Deployment:** Google Cloud Run, Mumbai
 
 ---
 
@@ -120,13 +117,13 @@ The additional 10% route allowance is an estimation guideline, not an official t
 
 - Node.js
 - npm
-- Gemini API key (optional; required only for meter OCR)
+- Gemini API key (optional; used for voice, agent assistance and photo recognition)
 
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
-cd metercheck-pune
+git clone --branch feature/gemini-sprints https://github.com/Anushka0827/MeterCheck.git
+cd MeterCheck
 ```
 
 ### 2. Install Dependencies
@@ -147,7 +144,7 @@ Add your Gemini API key:
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.1-flash-lite
 ```
 
 ### 4. Run Locally
@@ -211,21 +208,11 @@ npm test
 
 ---
 
-## Deployment – Vercel
+## Cloud deployment
 
-MeterCheck Pune is deployed on Vercel.
+The sprint demo runs on Cloud Run in Mumbai. Use the Dockerfile with Node 22. Provide secrets through Secret Manager and keep the local .env out of Git. Use a referrer-restricted GOOGLE_MAPS_BROWSER_KEY for the client and a separate GOOGLE_MAPS_API_KEY for server routing. Configure a stable SESSION_SECRET and GOOGLE_CLOUD_PROJECT for opt-in Firestore history.
 
-**Live Application:** [https://meter-check-coral.vercel.app/](https://meter-check-coral.vercel.app/)
-
-To deploy your own instance:
-
-1. Import the project repository into [Vercel](https://vercel.com/).
-2. Configure the required environment variables in Project Settings.
-3. Add `GEMINI_API_KEY` and `GEMINI_MODEL` for meter OCR.
-4. Deploy the project.
-5. Verify the application and OCR API endpoint.
-
----
+The optional scripts/deploy-event.py provisions cloud resources and publishes the service. Set CLOUDSDK_CORE_ACCOUNT and GOOGLE_CLOUD_PROJECT in the environment and review project permissions and billing before running it.
 
 ## Privacy & Security
 

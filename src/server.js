@@ -14,6 +14,9 @@ import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { readMeterWithGemini, validateOcrPayload } from '../lib/gemini-ocr.js';
 import { computeDrivingRoute, reverseGeocodeCoords, searchPlaces } from '../lib/maps-service.js';
 import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
+import { createStorageRepository } from '../lib/storage-repo.js';
+import { createStorageHandler } from '../api/storage.js';
+import { createMapsConfigHandler } from '../api/maps-config.js';
 import { createPlateOcrHandler } from '../api/ocr-plate.js';
 import { createAgentAssistHandler } from '../api/agent-assist.js';
 import { createVoiceSessionHandler } from '../api/voice-session.js';
@@ -127,9 +130,27 @@ export function createAppServer({
     windowMs: appConfig.limits.rateLimits.voice.windowMs,
     maxRequests: appConfig.limits.rateLimits.voice.maxRequests,
   }),
+  storageRepo = createStorageRepository({ logger }),
+  storageRateLimiter = new SlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+  }),
+  getMapsKey,
 } = {}) {
   const resolvedAgentModel =
     agentModel || (model !== appConfig.gemini.ocrModel ? model : appConfig.gemini.agentModel);
+
+  const storageHandler = createStorageHandler({
+    repo: storageRepo,
+    rateLimiter: storageRateLimiter,
+    logger,
+    maxBodyBytes: appConfig.limits.maxJsonBodyBytes,
+  });
+
+  const mapsConfigHandler = createMapsConfigHandler({
+    ...(typeof getMapsKey === 'function' ? { getMapsKey } : {}),
+    logger,
+  });
 
   const plateOcrHandler = createPlateOcrHandler({
     apiKey,
@@ -144,6 +165,9 @@ export function createAppServer({
     mapsApiKey,
     model: resolvedAgentModel,
     fetchFn,
+    getSavedJourneysFn: (uid, opts) => storageRepo.listJourneys(uid, opts?.limit || 25),
+    verifySessionFn: (tokenHeader, requestedUid) =>
+      storageRepo.verifySessionOwnership(tokenHeader, requestedUid),
     rateLimiter: agentRateLimiter,
     logger,
     maxBodyBytes: appConfig.limits.maxJsonBodyBytes,
@@ -175,14 +199,30 @@ export function createAppServer({
       return;
     }
 
+    if (pathname === '/api/storage') {
+      await storageHandler(req, res);
+      return;
+    }
+
+    if (pathname === '/api/maps-config' || pathname === '/api/maps/config') {
+      await mapsConfigHandler(req, res);
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/health') {
+      const persistence = storageRepo.getPersistenceStatus();
+      const browserMapsConfigured = Boolean(
+        String(process.env.GOOGLE_MAPS_BROWSER_KEY || '').trim(),
+      );
       sendJson(
         res,
         200,
         {
           ok: true,
           ocrConfigured: Boolean(apiKey),
-          mapsProvider: mapsApiKey ? 'google' : 'osm-osrm',
+          mapsProvider: mapsApiKey || browserMapsConfigured ? 'google' : 'osm-osrm',
+          persistenceMode: persistence.mode,
+          firestoreVerified: persistence.firestoreVerified,
           effectiveDate: tariffConfig?.effectiveDate || '2026-09-01',
           supportedLanguages: appConfig.languages.supported,
           features: appConfig.features,

@@ -218,14 +218,14 @@ test('public/sw.js passes node --check and enforces offline shell + strict API p
 
   await harness.dispatchInstall();
   assert.equal(harness.skipWaitingCalled, true);
-  assert.ok(harness.cacheBuckets.has('metercheck-pwa-v1'));
+  assert.ok(harness.cacheBuckets.has('metercheck-pwa-v2'));
 
   await harness.dispatchActivate();
   assert.equal(harness.clientsClaimCalled, true);
   assert.equal(harness.cacheBuckets.has('metercheck-pwa-v0-old'), false);
 
-  const v1Store = harness.cacheBuckets.get('metercheck-pwa-v1');
-  assert.ok(v1Store.has('/config/tariff.json'));
+  const v2Store = harness.cacheBuckets.get('metercheck-pwa-v2');
+  assert.ok(v2Store.has('/config/tariff.json'));
 
   // Online POST to /api/ocr-meter and /api/agent/assist must NEVER be cached
   const ocrReq = new Request('https://metercheck.example/api/ocr-meter', {
@@ -234,14 +234,14 @@ test('public/sw.js passes node --check and enforces offline shell + strict API p
   });
   const ocrRes = await harness.dispatchFetch(ocrReq);
   assert.equal(ocrRes.status, 200);
-  assert.equal(v1Store.has('/api/ocr-meter'), false);
+  assert.equal(v2Store.has('/api/ocr-meter'), false);
 
   const agentReq = new Request('https://metercheck.example/api/agent/assist', {
     method: 'POST',
     body: JSON.stringify({ query: 'test' }),
   });
   await harness.dispatchFetch(agentReq);
-  assert.equal(v1Store.has('/api/agent/assist'), false);
+  assert.equal(v2Store.has('/api/agent/assist'), false);
 
   // Switch offline: /config/tariff.json still serves from cache, while /api/* returns clean 503 JSON
   isOnline = false;

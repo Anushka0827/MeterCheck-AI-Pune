@@ -5,7 +5,12 @@
 
 import { defaultAppConfig, getServerCredentials } from '../config/app-config.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
-import { processVoiceTurn, validateVoicePayload } from '../lib/voice-session.js';
+import {
+  DEFAULT_FLASH_MODEL,
+  DEFAULT_TTS_MODEL,
+  processVoiceSession,
+  validateVoicePayload,
+} from '../lib/voice-session.js';
 import { getClientIp, parseJsonBody, sendJson } from '../lib/http-helpers.js';
 import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
 
@@ -22,9 +27,11 @@ const defaultRateLimiter = new SlidingWindowRateLimiter({
 export function createVoiceSessionHandler({
   apiKey = getServerCredentials().geminiApiKey,
   mapsApiKey = getServerCredentials().googleMapsApiKey,
-  model = defaultAppConfig.gemini.ocrModel,
+  model = defaultAppConfig.gemini?.ocrModel || DEFAULT_FLASH_MODEL,
+  ttsModel = defaultAppConfig.gemini?.ttsModel || DEFAULT_TTS_MODEL,
   fetchFn = fetch,
   assistFn = null,
+  investigateFn = null,
   rateLimiter = defaultRateLimiter,
   logger = defaultLogger,
 } = {}) {
@@ -112,13 +119,14 @@ export function createVoiceSessionHandler({
         return;
       }
 
-      const result = await processVoiceTurn({
+      const result = await processVoiceSession({
         payload: body,
         apiKey,
         mapsApiKey,
         model,
+        ttsModel,
         fetchFn,
-        assistFn,
+        assistFn: assistFn || investigateFn,
         logger: reqLogger,
       });
 

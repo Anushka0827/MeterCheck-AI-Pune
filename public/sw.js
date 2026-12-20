@@ -5,23 +5,32 @@
  * never caching passenger photos, voice audio, POST requests, or AI/OCR API responses.
  */
 
-const CACHE_NAME = 'metercheck-pwa-v1';
+const CACHE_NAME = 'metercheck-pwa-v2';
 
 const PRECACHE_URLS = [
   '/',
+  '/?source=pwa',
   '/index.html',
   '/styles.css',
   '/mobile-pwa.css',
+  '/studio.css',
   '/favicon.svg',
   '/manifest.webmanifest',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
+  '/images/pune-auto-studio.jpg',
+  '/vendor/leaflet/leaflet.css',
+  '/vendor/leaflet/leaflet.js',
   '/js/tariff-engine.js',
-  '/js/app.js',
-  '/js/pwa-mobile.js',
   '/js/pune-on-ground.js',
+  '/js/journey-state.js',
+  '/js/fare-summary.js',
+  '/js/landing.js',
+  '/js/map-view.js',
+  '/js/pwa-mobile.js',
   '/js/i18n.js',
   '/js/voice-client.js',
+  '/js/app.js',
   '/config/tariff.json',
 ];
 

@@ -1,245 +1,68 @@
 /**
  * @file public/mobile-pwa.css
- * @description Accessible, light-dark() compatible mobile PWA styles for MeterCheck AI:
- *  - >= 48px coarse-pointer touch targets
- *  - iPhone / Android notched safe-area insets (`env(safe-area-inset-*)`)
- *  - `@media (display-mode: standalone)` installed app polish
- *  - Live GPS Trip Odometer, Offline Ready pill, Install banner & Stamped Evidence Share button
+ * @description Mobile PWA ergonomics, safe-area insets, coarse-pointer touch targets,
+ * and standalone installed-mode rules for MeterCheck.
+ * Preserves monochrome #FFFFFF / #F5F5F5 / #111111 consumer design tokens.
  */
 
 :root {
-  --pwa-bar-bg: light-dark(#fffbeb, #241c0c);
-  --pwa-bar-border: light-dark(#d97706, #f59e0b);
-  --pwa-offline-bg: light-dark(#dcfce7, #112a1c);
-  --pwa-offline-fg: light-dark(#14532d, #86efac);
-  --pwa-offline-border: light-dark(#16a34a, #22c55e);
-  --pwa-gps-bg: light-dark(#fffdf8, #14171b);
-  --pwa-gps-surface: light-dark(#ffffff, #181b20);
-  --pwa-evidence-bg: light-dark(#18181b, #fbbf24);
-  --pwa-evidence-fg: light-dark(#fbbf24, #111315);
-  --pwa-evidence-border: light-dark(#f59e0b, #f59e0b);
+  --pwa-surface: light-dark(#FFFFFF, #FFFFFF);
+  --pwa-subtle: light-dark(#F5F5F5, #F5F5F5);
+  --pwa-ink: light-dark(#111111, #111111);
+  --pwa-border: light-dark(#E5E7EB, #E5E7EB);
 }
 
-/* Safe-area inset support for notched iPhones & gesture-bar Androids */
-.site-header {
-  padding-top: env(safe-area-inset-top, 0px);
+/* Safe-area inset support for notched iOS & gesture-navigation Android devices */
+.app-topbar {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-.site-footer {
-  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
-  padding-left: max(1rem, env(safe-area-inset-left, 0px));
-  padding-right: max(1rem, env(safe-area-inset-right, 0px));
-}
-
-/* Touch ergonomics: enforce min-height: 48px on PWA buttons & coarse-pointer interactive controls */
+/* Touch ergonomics: >= 48px minimum hit targets on coarse pointers */
 .pwa-btn,
-.pwa-odometer-btn,
-.btn-evidence-share {
+.choice-chip,
+.scan-action-btn {
   min-height: 48px;
-  padding: 0.65rem 1.05rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  border-radius: var(--radius-sm, 8px);
-  font-weight: 700;
-  font-size: 0.92rem;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
 @media (pointer: coarse) {
   .btn,
-  .mode-seg-btn,
-  .theme-toggle,
-  .lang-btn,
-  .stepper-btn,
-  .upload-trigger,
+  .choice-chip,
+  .vehicle-card,
+  .search-trigger-bar,
+  .place-item-btn,
+  .bottom-nav-item,
   input[type="text"],
-  input[type="tel"],
   input[type="datetime-local"] {
     min-height: 48px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
-/* Compact Mobile Status Bar (Offline pill + Android Install + iOS Add-to-Home-Screen hint) */
-.pwa-mobile-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  margin-top: 0.75rem;
-  padding: 0.65rem 0.9rem;
-  border-radius: var(--radius-md, 12px);
-  background: var(--pwa-bar-bg);
-  border: 1px solid var(--pwa-bar-border);
-}
-
-.pwa-offline-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 36px;
-  padding: 0.3rem 0.75rem;
-  border-radius: 999px;
-  background: var(--pwa-offline-bg);
-  color: var(--pwa-offline-fg);
-  border: 1px solid var(--pwa-offline-border);
-  font-size: 0.82rem;
-  font-weight: 700;
-}
-
-.pwa-offline-pill::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: currentColor;
-  flex-shrink: 0;
-}
-
-.pwa-ios-hint {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.65rem;
-  flex: 1 1 260px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-primary, #17191c);
-}
-
-.pwa-hint-dismiss {
-  min-width: 48px;
-  min-height: 48px;
-  border: 1px solid var(--border-color, #d2ccc0);
-  border-radius: var(--radius-sm, 8px);
-  background: var(--pwa-gps-surface);
-  color: var(--text-primary, #17191c);
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-/* Live GPS Trip Odometer Card */
-.pwa-gps-card {
-  margin-bottom: 1rem;
-  padding: 0.9rem 1rem;
-  border-radius: var(--radius-md, 12px);
-  background: var(--pwa-gps-bg);
-  border: 1px solid var(--border-color, #d2ccc0);
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.pwa-gps-card.is-tracking {
-  border-color: var(--pwa-offline-border);
-}
-
-.pwa-gps-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 0.85rem;
-}
-
-.pwa-gps-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.pwa-gps-title {
-  margin: 0;
-}
-
-.pwa-live-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--border-strong, #6d6960);
-  flex-shrink: 0;
-}
-
-.pwa-gps-card.is-tracking .pwa-live-dot {
-  background: #22c55e;
-  box-shadow: 0 0 0 4px rgb(34 197 94 / 0.22);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .pwa-gps-card.is-tracking .pwa-live-dot {
-    animation: pwa-pulse 1.6s ease-in-out infinite;
+/* Prevent horizontal overflow on compact 360px mobile screens */
+@media (max-width: 390px) {
+  .app-screen {
+    padding-inline: 14px;
   }
-}
 
-@keyframes pwa-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
+  .fare-hero-value {
+    font-size: 2.35rem;
   }
-  50% {
-    transform: scale(1.22);
-    opacity: 0.72;
+
+  .result-figures-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
-}
-
-.pwa-gps-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.55rem;
-}
-
-.pwa-gps-km {
-  font-size: 1.25rem;
-  font-weight: 800;
-  color: var(--accent, #b45309);
-}
-
-.pwa-gps-meta {
-  font-size: 0.8rem;
-  color: var(--text-muted, #4f5560);
-}
-
-.pwa-gps-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-}
-
-.pwa-gps-actions .pwa-odometer-btn {
-  flex: 1 1 160px;
-}
-
-.pwa-btn-compact {
-  min-height: 48px;
-  padding-inline: 0.85rem;
-}
-
-/* Stamped Evidence Card Share Button */
-.btn-evidence-share {
-  background: var(--pwa-evidence-bg);
-  color: var(--pwa-evidence-fg);
-  border: 1.5px solid var(--pwa-evidence-border);
-  cursor: pointer;
-  transition: transform 0.12s ease, opacity 0.15s ease;
-}
-
-.btn-evidence-share:hover:not(:disabled) {
-  opacity: 0.92;
-}
-
-.btn-evidence-share:disabled {
-  opacity: 0.6;
-  cursor: wait;
 }
 
 /* Standalone Installed App Mode Polish (iOS Home Screen & Android WebAPK) */
@@ -249,31 +72,22 @@
     overscroll-behavior-y: contain;
     -webkit-user-select: none;
     user-select: none;
+    background-color: var(--pwa-surface);
   }
 
   input,
   textarea,
-  [contenteditable="true"],
-  .verdict-slip,
-  .tariff-table {
+  .result-summary-card,
+  .clean-tariff-table {
     -webkit-user-select: text;
     user-select: text;
   }
 
-  .pwa-install-btn,
-  .pwa-ios-hint {
+  #profile-install-wrap {
     display: none !important;
   }
 
-  .main-shell {
-    padding-bottom: calc(3.25rem + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media (max-width: 600px) {
-  .complaint-actions .btn,
-  .complaint-actions .btn-evidence-share {
-    width: 100%;
-    justify-content: center;
+  .app-screen {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   }
 }

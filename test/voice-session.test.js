@@ -14,23 +14,30 @@ import { Readable } from 'node:stream';
 import { evaluateRide } from '../public/js/tariff-engine.js';
 import {
   SUPPORTED_UI_LANGUAGES,
+  SUPPORTED_LANGUAGES,
   LANGUAGE_LABELS,
   BCP47_MAP,
   UI_STRINGS,
   t,
+  applyTranslations,
   applyTranslationsToDom,
+  getTimeAwareGreeting,
   buildMultilingualComplaint,
 } from '../public/js/i18n.js';
 import {
   ALLOWED_AUDIO_MIME_TYPES,
   validateVoicePayload,
   processVoiceTurn,
+  processVoiceSession,
+  pcm16ToWavBase64,
+  synthesizeGeminiSpeech,
+  detectSpokenLanguage,
   normalizeIndicDigits,
 } from '../lib/voice-session.js';
 import { createVoiceSessionHandler } from '../api/voice-session.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { createLogger } from '../lib/logger.js';
-import { createVoiceController } from '../public/js/voice-client.js';
+import { VOICE_STATES, createVoiceController } from '../public/js/voice-client.js';
 
 function createMockRes() {
   const headers = {};
@@ -318,8 +325,34 @@ test('processVoiceTurn transcribes Marathi audio via Gemini, calls injected assi
   });
 
   let geminiRequestCaptured = null;
+  let ttsRequestCaptured = null;
   const mockFetch = async (url, init) => {
-    geminiRequestCaptured = { url, body: JSON.parse(init.body), headers: init.headers };
+    const parsedBody = JSON.parse(init.body);
+    if (String(url).includes('tts')) {
+      ttsRequestCaptured = { url, body: parsedBody, headers: init.headers };
+      const samplePcm = Buffer.from([0, 0, 100, 12, -100 & 0xff, 240, 0, 0]).toString('base64');
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/L16;codec=pcm;rate=24000',
+                      data: samplePcm,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+          usageMetadata: { promptTokenCount: 28, candidatesTokenCount: 60, totalTokenCount: 88 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    geminiRequestCaptured = { url, body: parsedBody, headers: init.headers };
     return new Response(
       JSON.stringify({
         candidates: [
@@ -388,7 +421,7 @@ test('processVoiceTurn transcribes Marathi audio via Gemini, calls injected assi
     logger: testLogger,
   });
 
-  // Verify Gemini audio request contract
+  // Verify Gemini audio request contract (uses verified gemini-3.5-flash-lite)
   assert.ok(geminiRequestCaptured.url.includes('gemini-3.5-flash-lite:generateContent'));
   assert.equal(geminiRequestCaptured.body.generationConfig.temperature, 0.1);
   assert.equal(geminiRequestCaptured.body.generationConfig.responseMimeType, 'application/json');
@@ -396,6 +429,19 @@ test('processVoiceTurn transcribes Marathi audio via Gemini, calls injected assi
     mime_type: 'audio/webm',
     data: audioBase64,
   });
+
+  // Verify Gemini TTS synthesis contract & WAV output
+  assert.ok(ttsRequestCaptured.url.includes('gemini-2.5-flash-preview-tts:generateContent'));
+  assert.deepEqual(ttsRequestCaptured.body.generationConfig.responseModalities, ['AUDIO']);
+  assert.equal(
+    ttsRequestCaptured.body.generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName,
+    'Kore',
+  );
+  assert.equal(result.spokenAudioMimeType, 'audio/wav');
+  assert.equal(typeof result.spokenAudioBase64, 'string');
+  const wavHeader = Buffer.from(result.spokenAudioBase64, 'base64');
+  assert.equal(wavHeader.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wavHeader.subarray(8, 12).toString('ascii'), 'WAVE');
 
   // Verify assistFn received transcribed text and extracted spoken trip fields
   assert.equal(assistFnArgs.query, marathiTranscript);
@@ -767,4 +813,582 @@ test('public/js/voice-client.js supports SpeechRecognition, automatic MediaRecor
   assert.equal(fallbackBodies[0].transcript, null);
   assert.equal(fallbackBodies[0].audioMimeType, 'audio/webm');
   assert.equal(fallbackBodies[0].audioBase64, Buffer.from([1, 2, 3, 4]).toString('base64'));
+});
+
+test('i18n.js provides consumer-grade Screen 1–8, 10 voice states, 6 neutral outcomes, time-aware greetings, and zero emojis', () => {
+  assert.equal(SUPPORTED_LANGUAGES, SUPPORTED_UI_LANGUAGES);
+  assert.equal(applyTranslations, applyTranslationsToDom);
+
+  const CONSUMER_KEYS = [
+    'greeting.morning',
+    'greeting.afternoon',
+    'greeting.evening',
+    'home.whereGoing',
+    'home.tryVoice',
+    'home.tryDemo',
+    'expected.checkActualFare',
+    'expected.editJourney',
+    'result.askAi',
+    'result.prepareComplaint',
+    'result.saveJourney',
+    'nav.home',
+    'nav.activity',
+    'nav.profile',
+    'voice.state.idle',
+    'voice.state.requesting_permission',
+    'voice.state.connecting',
+    'voice.state.listening',
+    'voice.state.processing',
+    'voice.state.speaking',
+    'voice.state.waiting_confirmation',
+    'voice.state.reconnecting',
+    'voice.state.error',
+    'voice.state.ended',
+    'outcome.consistent',
+    'outcome.additional_info_required',
+    'outcome.recalibration_issue',
+    'outcome.exceeds_meter',
+    'outcome.fare_discrepancy',
+    'outcome.insufficient_evidence',
+  ];
+
+  const emojiRegex = /\p{Extended_Pictographic}/u;
+
+  for (const lang of SUPPORTED_LANGUAGES) {
+    for (const key of CONSUMER_KEYS) {
+      const value = t(lang, key);
+      assert.equal(typeof value, 'string', `Missing ${lang}.${key}`);
+      assert.ok(value.trim().length > 0, `Empty ${lang}.${key}`);
+    }
+    for (const [k, v] of Object.entries(UI_STRINGS[lang])) {
+      assert.equal(emojiRegex.test(v), false, `Emoji forbidden in UI_STRINGS.${lang}.${k}: ${v}`);
+    }
+  }
+
+  assert.equal(getTimeAwareGreeting('en', '2026-12-19T08:30:00', ''), 'Good morning');
+  assert.equal(getTimeAwareGreeting('en', '2026-12-19T14:15:00', 'Rohan'), 'Good afternoon, Rohan');
+  assert.equal(getTimeAwareGreeting('mr', '2026-12-19T19:45:00', ''), 'शुभ संध्याकाळ');
+  assert.equal(getTimeAwareGreeting('hi', '2026-12-19T09:00:00', ''), 'सुप्रभात');
+});
+
+test('pcm16ToWavBase64 builds a valid 44-byte RIFF/WAVE PCM16LE container and synthesizeGeminiSpeech degrades gracefully on failure', async () => {
+  // 4 samples = 8 bytes of signed 16-bit LE PCM at 24000 Hz mono
+  const rawSamples = Buffer.alloc(8);
+  rawSamples.writeInt16LE(0, 0);
+  rawSamples.writeInt16LE(12000, 2);
+  rawSamples.writeInt16LE(-12000, 4);
+  rawSamples.writeInt16LE(512, 6);
+
+  const wavBase64 = pcm16ToWavBase64(rawSamples.toString('base64'), 24000);
+  const wavBuf = Buffer.from(wavBase64, 'base64');
+
+  assert.equal(wavBuf.length, 44 + 8);
+  assert.equal(wavBuf.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(wavBuf.readUInt32LE(4), 36 + 8);
+  assert.equal(wavBuf.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(wavBuf.subarray(12, 16).toString('ascii'), 'fmt ');
+  assert.equal(wavBuf.readUInt32LE(16), 16);
+  assert.equal(wavBuf.readUInt16LE(20), 1); // PCM
+  assert.equal(wavBuf.readUInt16LE(22), 1); // Mono
+  assert.equal(wavBuf.readUInt32LE(24), 24000); // SampleRate
+  assert.equal(wavBuf.readUInt32LE(28), 48000); // ByteRate = 24000 * 1 * 2
+  assert.equal(wavBuf.readUInt16LE(32), 2); // BlockAlign
+  assert.equal(wavBuf.readUInt16LE(34), 16); // BitsPerSample
+  assert.equal(wavBuf.subarray(36, 40).toString('ascii'), 'data');
+  assert.equal(wavBuf.readUInt32LE(40), 8);
+  assert.deepEqual(wavBuf.subarray(44), rawSamples);
+
+  // Graceful fallback when TTS returns 500 or times out — never throws!
+  const quietLogger = createLogger({ level: 'ERROR', sink: () => {} });
+  const failedTts = await synthesizeGeminiSpeech({
+    text: 'अधिकृत भाडे १२४ रुपये आहे.',
+    apiKey: 'AIzaFakeKey12345678901234567890',
+    fetchFn: async () => new Response('Upstream error', { status: 500 }),
+    logger: quietLogger,
+  });
+  assert.equal(failedTts.spokenAudioBase64, null);
+  assert.equal(failedTts.spokenAudioMimeType, 'audio/wav');
+});
+
+test('processVoiceSession preserves multi-turn journeyState across Marathi, Marathi-English, Hinglish, and night-time updates', async () => {
+  assert.equal(detectSpokenLanguage('मला स्वारगेटवरून कोथरूडला जायचं आहे', 'en'), 'mr');
+  assert.equal(detectSpokenLanguage('Driver 250 रुपये मागतोय', 'en'), 'mr');
+  assert.equal(detectSpokenLanguage('Actually destination Karve Nagar hai', 'en'), 'hi');
+  assert.equal(detectSpokenLanguage('रात्री १२ वाजता प्रवास केला होता', 'hi'), 'mr');
+
+  // Turn 1: Route only (no driver quote yet) -> calculates expected fare without requiring `asked`
+  const turn1 = await processVoiceSession({
+    payload: {
+      language: 'en',
+      transcript: 'मला स्वारगेटवरून कोथरूडला जायचं आहे',
+      journeyState: { rideDateTime: '2026-12-19T14:00' },
+    },
+    apiKey: '',
+  });
+  assert.equal(turn1.language, 'mr');
+  assert.equal(turn1.journeyState.pickup, 'Swargate');
+  assert.equal(turn1.journeyState.destination, 'Kothrud');
+  assert.equal(turn1.journeyState.distanceKm, 6.8);
+  assert.equal(turn1.journeyState.expectedFareResult.expectedFare, 136);
+  assert.ok(turn1.spokenReply.includes('136'));
+
+  // Turn 2: Mixed Marathi-English quote -> preserves Swargate -> Kothrud and adds amountDemanded = 250
+  const turn2 = await processVoiceSession({
+    payload: {
+      language: turn1.language,
+      transcript: 'Driver 250 रुपये मागतोय',
+      journeyState: turn1.journeyState,
+    },
+    apiKey: '',
+  });
+  assert.equal(turn2.language, 'mr');
+  assert.equal(turn2.journeyState.pickup, 'Swargate');
+  assert.equal(turn2.journeyState.destination, 'Kothrud');
+  assert.equal(turn2.journeyState.amountDemanded, 250);
+  assert.equal(turn2.assistResult.evaluation.tariffFare, 136);
+  assert.equal(turn2.assistResult.evaluation.verdictCode, 'overcharge');
+
+  // Turn 3: Hinglish destination change -> preserves pickup Swargate & demanded 250, updates destination to Karve Nagar (6.4 km -> ₹128)
+  const turn3 = await processVoiceSession({
+    payload: {
+      language: turn2.language,
+      transcript: 'Actually destination Karve Nagar hai',
+      journeyState: turn2.journeyState,
+    },
+    apiKey: '',
+  });
+  assert.equal(turn3.language, 'hi');
+  assert.equal(turn3.journeyState.pickup, 'Swargate');
+  assert.equal(turn3.journeyState.destination, 'Karve Nagar');
+  assert.equal(turn3.journeyState.distanceKm, 6.4);
+  assert.equal(turn3.journeyState.amountDemanded, 250);
+  assert.equal(turn3.assistResult.evaluation.tariffFare, 128);
+
+  // Turn 4: Marathi midnight ride adjustment -> preserves Swargate -> Karve Nagar & 250, applies +25% night surcharge (₹160)
+  const turn4 = await processVoiceSession({
+    payload: {
+      language: turn3.language,
+      transcript: 'रात्री १२ वाजता प्रवास केला होता',
+      journeyState: turn3.journeyState,
+    },
+    apiKey: '',
+  });
+  assert.equal(turn4.language, 'mr');
+  assert.equal(turn4.journeyState.pickup, 'Swargate');
+  assert.equal(turn4.journeyState.destination, 'Karve Nagar');
+  assert.match(turn4.journeyState.rideDateTime, /T00:00$/);
+  assert.equal(turn4.assistResult.evaluation.tariffFare, 160);
+  assert.equal(turn4.assistResult.evaluation.nightFactor, 1.25);
+});
+
+test('VOICE_STATES controller prioritizes MediaRecorder over SpeechRecognition, drives 12-bar WebAudio waveform, plays Gemini TTS WAV, and releases tracks on close', async (tContext) => {
+  assert.deepEqual(VOICE_STATES, {
+    IDLE: 'idle',
+    REQUESTING_PERMISSION: 'requesting_permission',
+    CONNECTING: 'connecting',
+    LISTENING: 'listening',
+    PROCESSING: 'processing',
+    SPEAKING: 'speaking',
+    WAITING_CONFIRMATION: 'waiting_confirmation',
+    RECONNECTING: 'reconnecting',
+    ERROR: 'error',
+    ENDED: 'ended',
+  });
+
+  const prevSpeechRecognition = globalThis.SpeechRecognition;
+  const prevMediaRecorder = globalThis.MediaRecorder;
+  const prevAudioContext = globalThis.AudioContext;
+  const prevAudio = globalThis.Audio;
+  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  tContext.after(() => {
+    globalThis.SpeechRecognition = prevSpeechRecognition;
+    globalThis.MediaRecorder = prevMediaRecorder;
+    globalThis.AudioContext = prevAudioContext;
+    globalThis.Audio = prevAudio;
+    if (prevNavigatorDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc);
+    }
+  });
+
+  let trackStopCount = 0;
+  let audioCtxClosed = 0;
+  let audioPlayedSrc = null;
+  let activeAudioInstance = null;
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        async getUserMedia(constraints) {
+          assert.equal(constraints.audio.echoCancellation, true);
+          return {
+            getTracks() {
+              return [
+                {
+                  stop() {
+                    trackStopCount += 1;
+                  },
+                },
+              ];
+            },
+          };
+        },
+      },
+    },
+  });
+
+  // Companion SpeechRecognition throws `network` error — MUST NOT kill MediaRecorder!
+  globalThis.SpeechRecognition = class BrokenBrowserSpeech {
+    start() {
+      if (this.onerror) this.onerror({ error: 'network' });
+    }
+    abort() {}
+    stop() {}
+  };
+
+  globalThis.AudioContext = class MockAudioContext {
+    constructor() {
+      this.state = 'running';
+    }
+    createMediaStreamSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    createAnalyser() {
+      return {
+        fftSize: 64,
+        frequencyBinCount: 32,
+        smoothingTimeConstant: 0.7,
+        getByteTimeDomainData(arr) {
+          for (let i = 0; i < arr.length; i += 1) arr[i] = i % 2 === 0 ? 185 : 70;
+        },
+        getByteFrequencyData(arr) {
+          arr.fill(160);
+        },
+      };
+    }
+    async close() {
+      audioCtxClosed += 1;
+    }
+  };
+
+  globalThis.MediaRecorder = class PrimaryRecorder {
+    static isTypeSupported() {
+      return true;
+    }
+    constructor(_stream, opts = {}) {
+      this.mimeType = opts.mimeType || 'audio/webm';
+      this.state = 'inactive';
+    }
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      if (this.state === 'inactive') return;
+      this.state = 'inactive';
+      if (this.ondataavailable) {
+        this.ondataavailable({ data: new Blob([new Uint8Array([9, 8, 7, 6])], { type: 'audio/webm' }) });
+      }
+      if (this.onstop) this.onstop();
+    }
+  };
+
+  globalThis.Audio = class MockAudioElement {
+    constructor(src) {
+      this.src = src;
+      this.paused = false;
+      this.ended = false;
+      activeAudioInstance = this;
+    }
+    async play() {
+      audioPlayedSrc = this.src;
+    }
+    pause() {
+      this.paused = true;
+    }
+  };
+
+  const stateLog = [];
+  const audioLevels = [];
+  const controller = createVoiceController({
+    getLanguage: () => 'mr',
+    getMode: () => 'auto',
+    getJourneyState: () => ({ pickup: 'Swargate', destination: 'Kothrud', distanceKm: 6.8 }),
+    onStateChange: (s) => stateLog.push(s),
+    onAudioLevel: (lvl) => audioLevels.push(lvl),
+    fetchFn: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      assert.ok(body.audioBase64);
+      assert.equal(body.journeyState.pickup, 'Swargate');
+      return new Response(
+        JSON.stringify({
+          language: 'mr',
+          bcp47: 'mr-IN',
+          recognizedText: 'Driver 250 रुपये मागतोय',
+          spokenReply: 'अधिकृत भाडे १३६ रुपये आहे.',
+          spokenAudioBase64: 'UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=',
+          spokenAudioMimeType: 'audio/wav',
+          journeyState: { pickup: 'Swargate', destination: 'Kothrud', distanceKm: 6.8, amountDemanded: 250 },
+          assistResult: { evaluation: { tariffFare: 136, fairLimit: 150, verdictCode: 'overcharge' } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  await controller.startListening();
+  assert.equal(controller.getState(), VOICE_STATES.LISTENING);
+
+  // Let at least one meter frame fire while actively recording
+  await new Promise((r) => setTimeout(r, 45));
+  assert.ok(audioLevels.some((l) => l.rms > 0 && l.bars.length === 12));
+
+  controller.stopListening();
+  await new Promise((r) => setTimeout(r, 45));
+
+  assert.equal(trackStopCount, 1);
+  assert.ok(audioCtxClosed >= 1);
+  assert.ok(audioPlayedSrc?.startsWith('data:audio/wav;base64,'));
+  assert.equal(controller.getState(), VOICE_STATES.SPEAKING);
+
+  // Finish playback -> transitions to waiting_confirmation -> confirmDetails -> idle -> closeSession -> ended
+  activeAudioInstance.ended = true;
+  activeAudioInstance.onended();
+  assert.equal(controller.getState(), VOICE_STATES.WAITING_CONFIRMATION);
+
+  controller.confirmDetails();
+  assert.equal(controller.getState(), VOICE_STATES.IDLE);
+
+  controller.closeSession();
+  assert.equal(controller.getState(), VOICE_STATES.ENDED);
+  assert.ok(stateLog.includes(VOICE_STATES.REQUESTING_PERMISSION));
+  assert.ok(stateLog.includes(VOICE_STATES.CONNECTING));
+  assert.ok(stateLog.includes(VOICE_STATES.LISTENING));
+  assert.ok(stateLog.includes(VOICE_STATES.PROCESSING));
+  assert.ok(stateLog.includes(VOICE_STATES.SPEAKING));
+  assert.ok(stateLog.includes(VOICE_STATES.WAITING_CONFIRMATION));
+  assert.ok(stateLog.includes(VOICE_STATES.ENDED));
+});
+
+test('createVoiceController auto-stops on smart silence and awaits voiceschanged when speechSynthesis starts empty', async (tContext) => {
+  const prevMediaRecorder = globalThis.MediaRecorder;
+  const prevAudioContext = globalThis.AudioContext;
+  const prevSpeechSynthesis = globalThis.speechSynthesis;
+  const prevUtterance = globalThis.SpeechSynthesisUtterance;
+  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  tContext.after(() => {
+    globalThis.MediaRecorder = prevMediaRecorder;
+    globalThis.AudioContext = prevAudioContext;
+    globalThis.speechSynthesis = prevSpeechSynthesis;
+    globalThis.SpeechSynthesisUtterance = prevUtterance;
+    if (prevNavigatorDesc) {
+      Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc);
+    }
+  });
+
+  let speakingEnergy = true;
+  let autoStopped = false;
+  let voicesHydrated = false;
+  let voicesChangedHandler = null;
+  let chosenUtteranceVoice = null;
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        async getUserMedia() {
+          return { getTracks: () => [{ stop() {} }] };
+        },
+      },
+    },
+  });
+
+  globalThis.AudioContext = class SilenceTestAudioContext {
+    constructor() {
+      this.state = 'running';
+    }
+    createMediaStreamSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    createAnalyser() {
+      return {
+        fftSize: 64,
+        frequencyBinCount: 32,
+        smoothingTimeConstant: 0.7,
+        getByteTimeDomainData(arr) {
+          if (speakingEnergy) {
+            for (let i = 0; i < arr.length; i += 1) arr[i] = i % 2 === 0 ? 200 : 56;
+          } else {
+            arr.fill(128); // Silence
+          }
+        },
+        getByteFrequencyData(arr) {
+          arr.fill(speakingEnergy ? 180 : 0);
+        },
+      };
+    }
+    async close() {}
+  };
+
+  globalThis.MediaRecorder = class SilenceRecorder {
+    static isTypeSupported() {
+      return true;
+    }
+    constructor() {
+      this.mimeType = 'audio/webm';
+      this.state = 'inactive';
+    }
+    start() {
+      this.state = 'recording';
+    }
+    stop() {
+      if (this.state === 'inactive') return;
+      this.state = 'inactive';
+      autoStopped = true;
+      if (this.ondataavailable) {
+        this.ondataavailable({ data: new Blob([new Uint8Array([1, 2])], { type: 'audio/webm' }) });
+      }
+      if (this.onstop) this.onstop();
+    }
+  };
+
+  globalThis.SpeechSynthesisUtterance = class HydratedUtterance {
+    constructor(text) {
+      this.text = text;
+      this.lang = '';
+      this.voice = null;
+      this.onend = null;
+    }
+  };
+
+  globalThis.speechSynthesis = {
+    getVoices() {
+      return voicesHydrated ? [{ name: 'Hindi India', lang: 'hi-IN' }] : [];
+    },
+    addEventListener(evt, cb) {
+      if (evt === 'voiceschanged') voicesChangedHandler = cb;
+    },
+    removeEventListener() {},
+    cancel() {},
+    speak(utterance) {
+      chosenUtteranceVoice = utterance.voice;
+      if (utterance.onend) utterance.onend();
+    },
+  };
+
+  const controller = createVoiceController({
+    getLanguage: () => 'hi',
+    minSpeechDurationMs: 60,
+    silenceDurationMs: 90,
+    fetchFn: async () => {
+      // Simulate delayed voiceschanged event firing 25ms after TTS fallback starts
+      setTimeout(() => {
+        voicesHydrated = true;
+        if (voicesChangedHandler) voicesChangedHandler();
+      }, 25);
+      return new Response(
+        JSON.stringify({
+          language: 'hi',
+          bcp47: 'hi-IN',
+          recognizedText: 'किराया कितना होगा',
+          spokenReply: 'अपेक्षित किराया १२८ रुपये है।',
+          spokenAudioBase64: null,
+          spokenAudioMimeType: 'audio/wav',
+          assistResult: { expectedFareResult: { expectedFare: 128 } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  await controller.startListening();
+  await new Promise((r) => setTimeout(r, 95)); // >= 60ms of speech energy
+  speakingEnergy = false;
+  await new Promise((r) => setTimeout(r, 220)); // >= 90ms silence -> auto-stop -> fetch -> voiceschanged -> speak
+
+  assert.equal(autoStopped, true);
+  assert.equal(chosenUtteranceVoice?.lang, 'hi-IN');
+  controller.destroy();
+  assert.equal(controller.getState(), VOICE_STATES.ENDED);
+});
+
+test('createVoiceController settles from RECONNECTING to WAITING_CONFIRMATION when autoSpeak is false and retry() re-submits failed payload', async () => {
+  const states = [];
+  let attempts = 0;
+
+  const recoverController = createVoiceController({
+    getLanguage: () => 'en',
+    autoSpeak: false,
+    maxClientRetries: 1,
+    onStateChange: (s) => states.push(s),
+    fetchFn: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('Transient network drop');
+      }
+      return new Response(
+        JSON.stringify({
+          language: 'en',
+          bcp47: 'en-IN',
+          recognizedText: 'Kothrud to Baner',
+          spokenReply: 'Expected fare is 145 rupees.',
+          spokenAudioBase64: null,
+          assistResult: {
+            extractedDetails: { origin: 'Kothrud', destination: 'Baner' },
+            expectedFareResult: { expectedFare: 145 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  await recoverController.submitText('Kothrud to Baner');
+  assert.ok(states.includes(VOICE_STATES.RECONNECTING));
+  assert.equal(recoverController.getState(), VOICE_STATES.WAITING_CONFIRMATION);
+  recoverController.destroy();
+
+  let retryFetchCalls = 0;
+  let lastSubmittedBody = null;
+  const retryController = createVoiceController({
+    getLanguage: () => 'en',
+    autoSpeak: false,
+    maxClientRetries: 0,
+    fetchFn: async (_url, opts) => {
+      retryFetchCalls += 1;
+      lastSubmittedBody = JSON.parse(opts.body);
+      if (retryFetchCalls === 1) {
+        return new Response(JSON.stringify({ error: 'Temporary 503' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          language: 'en',
+          bcp47: 'en-IN',
+          recognizedText: 'Shivajinagar to Wakad',
+          spokenReply: 'Expected fare is 180 rupees.',
+          spokenAudioBase64: null,
+          assistResult: {
+            extractedDetails: { origin: 'Shivajinagar', destination: 'Wakad' },
+            expectedFareResult: { expectedFare: 180 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  const firstRes = await retryController.submitText('Shivajinagar to Wakad');
+  assert.equal(firstRes, null);
+  assert.equal(retryController.getState(), VOICE_STATES.ERROR);
+
+  const retriedRes = await retryController.retry();
+  assert.equal(retryFetchCalls, 2);
+  assert.equal(lastSubmittedBody?.transcript, 'Shivajinagar to Wakad');
+  assert.equal(retriedRes?.assistResult?.expectedFareResult?.expectedFare, 180);
+  assert.equal(retryController.getState(), VOICE_STATES.WAITING_CONFIRMATION);
+  retryController.destroy();
 });

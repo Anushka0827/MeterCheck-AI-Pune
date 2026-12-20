@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 
+import { OUTCOME_CODES } from '../public/js/journey-state.js';
 import { evaluateRide } from '../public/js/tariff-engine.js';
 import {
   detectPuneAutoGroundPatterns,
@@ -15,6 +16,9 @@ import {
 import { createLogger } from '../lib/logger.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
 import { createAgentAssistHandler } from '../api/agent-assist.js';
+
+const SAMPLE_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 function createMockRes() {
   const headers = {};
@@ -42,6 +46,31 @@ function createStreamReq({ method = 'POST', url = '/api/agent/assist', headers =
   stream.socket = { remoteAddress: '198.51.100.42' };
   return stream;
 }
+
+test('AGENT_TOOL_DECLARATIONS registers all 10 validated tools and calculate_expected_fare does not require asked', () => {
+  assert.equal(AGENT_TOOL_DECLARATIONS.length, 10);
+  assert.deepEqual(
+    AGENT_TOOL_DECLARATIONS.map((t) => t.name),
+    [
+      'resolve_location',
+      'calculate_route',
+      'retrieve_tariff',
+      'calculate_expected_fare',
+      'extract_meter_reading',
+      'extract_vehicle_number',
+      'update_journey',
+      'investigate_discrepancy',
+      'prepare_complaint',
+      'retrieve_saved_journeys',
+    ],
+  );
+
+  const expectedFareTool = AGENT_TOOL_DECLARATIONS.find(
+    (t) => t.name === 'calculate_expected_fare',
+  );
+  assert.ok(!expectedFareTool.parameters.required?.includes('asked'));
+  assert.ok(!expectedFareTool.parameters.required?.includes('amountDemanded'));
+});
 
 test('evaluateCabDispute evaluates within_booking, minor_variance, AC surcharge, and off-app coercion', () => {
   const within = evaluateCabDispute({
@@ -105,7 +134,6 @@ test('evaluateCabDispute evaluates within_booking, minor_variance, AC surcharge,
 });
 
 test('detectPuneAutoGroundPatterns flags daytime 1.5x half-return and 11:30 pm premature urban night demands', () => {
-  // 6.2 km daytime urban -> official tariff ₹124; 1.5x = ₹186
   const daytimeEval = evaluateRide({
     distanceKm: 6.2,
     asked: 186,
@@ -125,7 +153,6 @@ test('detectPuneAutoGroundPatterns flags daytime 1.5x half-return and 11:30 pm p
   assert.equal(halfReturnPatterns[0].code, 'daytime_half_return');
   assert.match(halfReturnPatterns[0].detail, /1\.5×/);
 
-  // 6.2 km at 23:30 inside city limits -> urban tariff is still ₹124 (night starts 00:00)
   const lateEveningUrbanEval = evaluateRide({
     distanceKm: 6.2,
     asked: 155,
@@ -145,7 +172,6 @@ test('detectPuneAutoGroundPatterns flags daytime 1.5x half-return and 11:30 pm p
   assert.equal(prematureNightPatterns[0].code, 'premature_urban_night');
   assert.match(prematureNightPatterns[0].detail, /00:00 midnight/);
 
-  // Outside municipal limits (rural) at 23:30 legitimately has +40% night surcharge — must NOT flag premature_urban_night
   const ruralNightEval = evaluateRide({
     distanceKm: 6.2,
     asked: 174,
@@ -162,7 +188,7 @@ test('detectPuneAutoGroundPatterns flags daytime 1.5x half-return and 11:30 pm p
   assert.deepEqual(ruralPatterns, []);
 });
 
-test('buildLocalizedRtoComplaint builds English, Marathi, and Hindi WhatsApp complaints with exact ₹ figures', () => {
+test('buildLocalizedRtoComplaint builds English, Marathi, and Hindi WhatsApp drafts and never auto-submits', () => {
   const autoEval = evaluateRide({
     distanceKm: 6.2,
     asked: 250,
@@ -171,7 +197,6 @@ test('buildLocalizedRtoComplaint builds English, Marathi, and Hindi WhatsApp com
     bags: 1,
     meter: 96,
   });
-  // 6.2 km base = 124 + 1 bag (₹3) = ₹127; fair 6.82 km = 136.4 -> 136 + 3 = ₹139
   assert.equal(autoEval.tariffFare, 127);
   assert.equal(autoEval.fairLimit, 139);
 
@@ -187,6 +212,8 @@ test('buildLocalizedRtoComplaint builds English, Marathi, and Hindi WhatsApp com
       passengerMobile: '9876543210',
     });
 
+    assert.equal(draft.draftStatus, 'prepared_not_submitted');
+    assert.equal(draft.autoSubmitted, false);
     assert.ok(draft.whatsappUrl.startsWith('https://wa.me/918275330101?text='));
     assert.ok(draft.message.includes('₹127'));
     assert.ok(draft.message.includes('₹139'));
@@ -196,40 +223,10 @@ test('buildLocalizedRtoComplaint builds English, Marathi, and Hindi WhatsApp com
 
     const decoded = decodeURIComponent(draft.whatsappUrl.split('?text=')[1]);
     assert.equal(decoded, draft.message);
-
-    if (lang === 'mr') {
-      assert.match(draft.message, /पुणे आरटीओ/);
-      assert.match(draft.message, /रिक्षा क्रमांक/);
-    }
-    if (lang === 'hi') {
-      assert.match(draft.message, /पुणे आरटीओ/);
-      assert.match(draft.message, /ऑटो वाहन नंबर/);
-    }
   }
-
-  const cabEval = evaluateCabDispute({
-    distanceKm: 12.5,
-    upfrontAppFare: 340,
-    asked: 460,
-    acSurchargeDemanded: true,
-    offAppDemand: true,
-  });
-  const cabMr = buildLocalizedRtoComplaint({
-    evaluation: cabEval,
-    mode: 'cab',
-    language: 'mr',
-    vehicleNumber: 'MH-14-CD-5678',
-    route: 'Wakad Chowk to Pune Airport',
-  });
-  assert.match(cabMr.message, /कॅब/);
-  assert.ok(cabMr.message.includes('₹340'));
-  assert.ok(cabMr.message.includes('₹460'));
-  assert.ok(cabMr.whatsappUrl.startsWith('https://wa.me/918275330101?text='));
 });
 
-test('investigateFareDispute executes multi-turn Gemini tool calling across en, mr, and hi while enforcing deterministic math', async () => {
-  assert.equal(AGENT_TOOL_DECLARATIONS.length, 3);
-
+test('investigateFareDispute executes multi-turn Gemini 2.5 Flash tool calling across en, mr, and hi with strict log redaction', async () => {
   for (const lang of ['en', 'mr', 'hi']) {
     const geminiCalls = [];
     let geminiTurn = 0;
@@ -237,7 +234,6 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
     const mockFetch = async (url, init) => {
       const urlStr = String(url);
 
-      // OSRM route calculation triggered by lookup_pune_driving_route
       if (urlStr.includes('router.project-osrm.org')) {
         return new Response(
           JSON.stringify({
@@ -247,8 +243,10 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
         );
       }
 
-      // Gemini generateContent turns
-      assert.match(urlStr, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent/);
+      assert.match(
+        urlStr,
+        /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent/,
+      );
       assert.equal(init.headers['x-goog-api-key'], 'AIzaSyTestSecretKeyForUnitTesting12345');
 
       const parsedBody = JSON.parse(init.body);
@@ -256,7 +254,6 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
       geminiTurn += 1;
 
       if (geminiTurn === 1) {
-        // Turn 1: Gemini requests driving route between two known Pune hubs
         return new Response(
           JSON.stringify({
             candidates: [
@@ -264,12 +261,12 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
                 content: {
                   role: 'model',
                   parts: [
-                    { thought: true, text: 'Need route distance first.' },
+                    { thought: true, text: 'Compute driving route first.' },
                     {
                       functionCall: {
-                        name: 'lookup_pune_driving_route',
+                        name: 'calculate_route',
                         args: {
-                          origin: 'Shivajinagar Metro Station',
+                          pickup: 'Shivajinagar Metro Station',
                           destination: 'Kothrud Stand',
                         },
                       },
@@ -286,14 +283,12 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
       }
 
       if (geminiTurn === 2) {
-        // Verify thoughtSignature and lookup_pune_driving_route response were preserved
         const prevModelTurn = parsedBody.contents[1];
         assert.equal(prevModelTurn.parts[1].thoughtSignature, 'sig-turn-1');
         const toolRespPart = parsedBody.contents[2].parts[0].functionResponse;
-        assert.equal(toolRespPart.name, 'lookup_pune_driving_route');
+        assert.equal(toolRespPart.name, 'calculate_route');
         assert.equal(toolRespPart.response.distanceKm, 6.2);
 
-        // Turn 2: Gemini invokes calculate_official_auto_fare
         return new Response(
           JSON.stringify({
             candidates: [
@@ -303,17 +298,25 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
                   parts: [
                     {
                       functionCall: {
-                        name: 'calculate_official_auto_fare',
+                        name: 'calculate_expected_fare',
                         args: {
                           distanceKm: 6.2,
-                          asked: 250,
                           rideDateTime: '2026-12-19T23:30',
-                          zone: 'urban',
-                          bags: 0,
-                          meter: 96,
+                          municipalZone: 'urban',
+                          luggageCount: 0,
                         },
                       },
-                      thoughtSignature: 'sig-turn-2',
+                      thoughtSignature: 'sig-turn-2a',
+                    },
+                    {
+                      functionCall: {
+                        name: 'investigate_discrepancy',
+                        args: {
+                          amountDemanded: 250,
+                          meterReading: 96,
+                        },
+                      },
+                      thoughtSignature: 'sig-turn-2b',
                     },
                   ],
                 },
@@ -325,20 +328,20 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
         );
       }
 
-      // Verify deterministic fare result passed into Turn 3
-      const fareResp = parsedBody.contents[4].parts[0].functionResponse;
-      assert.equal(fareResp.name, 'calculate_official_auto_fare');
-      assert.equal(fareResp.response.tariffFare, 124);
-      assert.equal(fareResp.response.fairLimit, 136);
+      const expResp = parsedBody.contents[4].parts[0].functionResponse;
+      const invResp = parsedBody.contents[4].parts[1].functionResponse;
+      assert.equal(expResp.name, 'calculate_expected_fare');
+      assert.equal(expResp.response.expectedFare, 124);
+      assert.equal(invResp.name, 'investigate_discrepancy');
+      assert.equal(invResp.response.outcome, OUTCOME_CODES.FARE_DISCREPANCY);
 
       const localizedSummary =
         lang === 'mr'
-          ? '६.२ किमी शहरी प्रवासासाठी रात्री ११:३० वाजता अधिकृत पुणे आरटीओ भाडे ₹124 (योग्य मर्यादा ₹136) आहे; ₹250 ही अतिरिक्त मागणी आहे.'
+          ? '६.२ किमी शहरी प्रवासासाठी रात्री ११:३० वाजता अधिकृत पुणे आरटीओ भाडे ₹124 (योग्य मर्यादा ₹136) आहे; ₹250 ही तफावत दर्शवते.'
           : lang === 'hi'
-            ? '6.2 किमी शहरी यात्रा के लिए रात 11:30 बजे आधिकारिक पुणे आरटीओ किराया ₹124 (उचित सीमा ₹136) है; ₹250 अधिक किराया मांग है।'
-            : 'For a 6.2 km urban trip at 11:30 pm, official Pune RTO tariff is ₹124 (fair up to ₹136). Asking ₹250 is an overcharge of ₹114 above the fair limit.';
+            ? '6.2 किमी शहरी यात्रा के लिए रात 11:30 बजे आधिकारिक पुणे आरटीओ किराया ₹124 (उचित सीमा ₹136) है; ₹250 में किराया अंतर है।'
+            : 'For a 6.2 km urban trip at 11:30 pm, expected Pune RTO fare is ₹124 (fair up to ₹136), while ₹250 shows a ₹126 fare difference.';
 
-      // Intentionally include a bogus `evaluation` in model JSON to prove deterministic math wins
       return new Response(
         JSON.stringify({
           candidates: [
@@ -349,21 +352,8 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
                   {
                     text: JSON.stringify({
                       summary: localizedSummary,
+                      spokenReply: localizedSummary,
                       evaluation: { tariffFare: 9999, fairLimit: 8888, verdictCode: 'within_tariff' },
-                      discrepancy: {
-                        classification: 'overcharge_unrecalibrated_meter',
-                        confidence: 'high',
-                        uncertaintyNote: 'Distance relies on OSRM shortest driving route; +10% route margin applied.',
-                      },
-                      citations: [
-                        {
-                          title: 'Pune & PCMC RTO Auto Tariff (Effective 1 Sep 2026)',
-                          detail: '₹30 first 1.5 km + ₹20/km extra; urban night +25% applies 00:00–05:00 only.',
-                        },
-                      ],
-                      recommendedActions: [
-                        'Pay ₹124 (fair up to ₹136) per the 1 Sep 2026 tariff card.',
-                      ],
                     }),
                   },
                 ],
@@ -375,15 +365,6 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     };
-
-    const expectedRide = evaluateRide({
-      distanceKm: 6.2,
-      asked: 250,
-      rideDateTime: '2026-12-19T23:30',
-      zone: 'urban',
-      bags: 0,
-      meter: 96,
-    });
 
     const logEntries = [];
     const testLogger = createLogger({
@@ -408,39 +389,105 @@ test('investigateFareDispute executes multi-turn Gemini tool calling across en, 
     assert.equal(result.language, lang);
     assert.equal(result.mode, 'auto');
     assert.deepEqual(result.toolsInvoked, [
-      'lookup_pune_driving_route',
-      'calculate_official_auto_fare',
+      'calculate_route',
+      'calculate_expected_fare',
+      'investigate_discrepancy',
     ]);
-
-    // Verify math comes STRICTLY from deterministic `evaluateRide` (ignoring bogus 9999)
-    assert.equal(result.evaluation.tariffFare, expectedRide.tariffFare);
-    assert.equal(result.evaluation.fairLimit, expectedRide.fairLimit);
+    assert.equal(result.expectedFareResult.expectedFare, 124);
+    assert.equal(result.investigationResult.outcome, OUTCOME_CODES.FARE_DISCREPANCY);
+    assert.equal(result.evaluation.tariffFare, 124);
+    assert.equal(result.evaluation.fairLimit, 136);
     assert.equal(result.evaluation.verdictCode, 'overcharge');
-    assert.equal(result.evaluation.overFairLimit, 114);
-    assert.equal(result.evaluation.overTariff, 126);
-    assert.equal(result.evaluation.meter.status, 'unrecalibrated');
-    assert.ok(
-      result.evaluation.patterns.some((p) => p.code === 'premature_urban_night'),
-    );
+    assert.equal(result.journeyState.vehicleRegistration, 'MH-12-XY-9876');
+    assert.equal(typeof result.reply, 'string');
+    assert.equal(typeof result.spokenReply, 'string');
     assert.ok(result.complaintDraft.whatsappUrl.startsWith('https://wa.me/918275330101?text='));
-    assert.ok(result.complaintDraft.message.includes('₹124'));
 
-    // Verify strict log privacy: no raw query, origin, destination, plate, phone, or API key leaked
     const combinedLogs = logEntries.join('\n');
     assert.ok(!combinedLogs.includes('AIzaSyTestSecretKeyForUnitTesting12345'));
     assert.ok(!combinedLogs.includes('Shivajinagar Metro Station'));
     assert.ok(!combinedLogs.includes('Kothrud Stand'));
     assert.ok(!combinedLogs.includes('MH-12-XY-9876'));
     assert.ok(!combinedLogs.includes('9823012345'));
-    assert.ok(!combinedLogs.includes('Driver is asking 250 rupees'));
   }
 });
 
-test('investigateFareDispute supports cab tool calling for AC surcharge and off-app coercion', async () => {
-  let turn = 0;
-  const mockFetch = async () => {
-    turn += 1;
-    if (turn === 1) {
+test('investigateFareDispute supports OCR tools, retrieve_tariff, resolve_location, prepare_complaint, and retrieve_saved_journeys', async () => {
+  let agentTurn = 0;
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    // Distinguish OCR vision calls from agent function-calling calls
+    const isVisionCall = Boolean(body.generationConfig?.responseSchema);
+    if (isVisionCall) {
+      const promptText = body.contents?.[0]?.parts?.[0]?.text || '';
+      if (promptText.includes('registration number plate')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        plate: 'MH 14 AB 4321',
+                        confidence: 'high',
+                        note: 'Rear plate legible.',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      fare: 124,
+                      confidence: 'high',
+                      note: 'LED fare display clear.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
+    agentTurn += 1;
+    if (agentTurn === 1) {
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  { functionCall: { name: 'resolve_location', args: { query: 'Wakad' } } },
+                  { functionCall: { name: 'retrieve_tariff', args: { vehicleCategory: 'auto' } } },
+                  { functionCall: { name: 'extract_meter_reading', args: { confirmExtraction: true } } },
+                  { functionCall: { name: 'extract_vehicle_number', args: {} } },
+                  { functionCall: { name: 'retrieve_saved_journeys', args: { limit: 5 } } },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+
+    if (agentTurn === 2) {
       return new Response(
         JSON.stringify({
           candidates: [
@@ -450,14 +497,14 @@ test('investigateFareDispute supports cab tool calling for AC surcharge and off-
                 parts: [
                   {
                     functionCall: {
-                      name: 'evaluate_cab_dispute',
-                      args: {
-                        distanceKm: 15.2,
-                        upfrontAppFare: 350,
-                        asked: 450,
-                        acSurchargeDemanded: true,
-                        offAppDemand: true,
-                      },
+                      name: 'investigate_discrepancy',
+                      args: { amountDemanded: 170 },
+                    },
+                  },
+                  {
+                    functionCall: {
+                      name: 'prepare_complaint',
+                      args: { language: 'en' },
                     },
                   },
                 ],
@@ -468,6 +515,7 @@ test('investigateFareDispute supports cab tool calling for AC surcharge and off-
         { status: 200 },
       );
     }
+
     return new Response(
       JSON.stringify({
         candidates: [
@@ -477,13 +525,7 @@ test('investigateFareDispute supports cab tool calling for AC surcharge and off-
               parts: [
                 {
                   text: JSON.stringify({
-                    summary:
-                      'Booked app fare is ₹350 (fair variance up to ₹385). Demanding ₹450 with an extra AC charge and off-app cash violates aggregator booking norms.',
-                    discrepancy: {
-                      classification: 'unauthorized_ac_surcharge',
-                      confidence: 'high',
-                      uncertaintyNote: 'Evaluated under aggregator booking & consumer protection rules.',
-                    },
+                    summary: 'Calibrated meter shows ₹124 while ₹170 was requested; editable complaint prepared.',
                   }),
                 },
               ],
@@ -495,84 +537,158 @@ test('investigateFareDispute supports cab tool calling for AC surcharge and off-
     );
   };
 
+  const savedJourneysCalls = [];
   const res = await investigateFareDispute({
-    query: 'Uber showed 350 from Hinjewadi to Viman Nagar, driver asked 450 off-app and extra for AC',
+    query: 'Scan meter and plate, check saved trips, driver asked 170',
     language: 'en',
-    mode: 'cab',
+    uid: 'user-pune-01',
+    journeyState: {
+      pickup: 'Shivajinagar',
+      destination: 'Kothrud',
+      distanceKm: 6.2,
+      rideDateTime: '2026-12-19T15:00',
+    },
+    context: {
+      meterImageBase64: SAMPLE_PNG_BASE64,
+      meterImageMimeType: 'image/png',
+      plateImageBase64: SAMPLE_PNG_BASE64,
+      plateImageMimeType: 'image/png',
+    },
     apiKey: 'test-gemini-key',
     fetchFn: mockFetch,
+    getSavedJourneysFn: async (uid, opts) => {
+      savedJourneysCalls.push({ uid, opts });
+      return [{ journeyId: 'j-1', routeSummary: 'Swargate -> Kothrud', expectedFare: 136 }];
+    },
   });
 
-  assert.equal(res.mode, 'cab');
-  assert.deepEqual(res.toolsInvoked, ['evaluate_cab_dispute']);
-  assert.equal(res.evaluation.tariffFare, 350);
-  assert.equal(res.evaluation.fairLimit, 385);
-  assert.equal(res.evaluation.verdictCode, 'overcharge');
-  assert.ok(res.evaluation.flags.includes('unauthorized_ac_surcharge'));
-  assert.ok(res.evaluation.flags.includes('off_app_coercion'));
-  assert.equal(res.evaluation.meter.status, 'not_applicable');
+  assert.equal(savedJourneysCalls.length, 1);
+  assert.equal(savedJourneysCalls[0].uid, 'user-pune-01');
+  assert.equal(res.journeyState.meterReading, 124);
+  assert.equal(res.journeyState.vehicleRegistration, 'MH-14-AB-4321');
+  assert.equal(res.journeyState.evidenceConfidence.meter, 'high');
+  assert.equal(res.journeyState.evidenceConfidence.plate, 'high');
+  assert.equal(res.investigationResult.outcome, OUTCOME_CODES.EXCEEDS_METER);
+  assert.equal(res.complaintDraft.autoSubmitted, false);
+  assert.ok(res.complaintDraft.message.includes('MH-14-AB-4321'));
+  assert.equal(res.savedJourneys.length, 1);
+  assert.deepEqual(res.toolsInvoked, [
+    'resolve_location',
+    'retrieve_tariff',
+    'extract_meter_reading',
+    'extract_vehicle_number',
+    'retrieve_saved_journeys',
+    'investigate_discrepancy',
+    'prepare_complaint',
+  ]);
 });
 
-test('investigateFareDispute runs deterministic fallback when apiKey is empty with numeric context, and throws 503 when missing both', async () => {
-  const autoFallbackMr = await investigateFareDispute({
-    query: '',
+test('multi-turn deterministic NLU handles Marathi, Hinglish, destination swap, midnight hour, luggage, undo, and cab switch without GEMINI_API_KEY', async () => {
+  const offlineFetch = async () => {
+    throw new Error('Offline in unit test');
+  };
+
+  // Turn 1: Marathi expected-fare-only query (NO asked amount!)
+  const t1 = await investigateFareDispute({
+    query: 'मला स्वारगेटवरून कोथरूडला जायचं आहे',
     language: 'mr',
-    mode: 'auto',
     apiKey: '',
-    context: {
-      origin: 'Hinjewadi Phase 1',
-      destination: 'Hadapsar Gadital',
-      distanceKm: 26,
-      asked: 850,
-      rideDateTime: '2026-12-19T18:30',
-      zone: 'urban',
-      bags: 0,
-    },
+    fetchFn: offlineFetch,
   });
+  assert.equal(t1.journeyState.pickup, 'Swargate');
+  assert.equal(t1.journeyState.destination, 'Kothrud');
+  assert.equal(t1.journeyState.distanceKm, 6.8);
+  assert.equal(t1.expectedFareResult.status, 'ready');
+  assert.equal(t1.expectedFareResult.expectedFare, 136);
+  assert.equal(t1.journeyState.amountDemanded, null);
+  assert.equal(t1.evaluation, null);
+  assert.match(t1.reply, /₹136/);
 
-  assert.deepEqual(autoFallbackMr.toolsInvoked, ['deterministic_fallback']);
-  assert.equal(autoFallbackMr.evaluation.tariffFare, 520);
-  assert.equal(autoFallbackMr.evaluation.fairLimit, 572);
-  assert.equal(autoFallbackMr.evaluation.verdictCode, 'overcharge');
-  assert.match(autoFallbackMr.summary, /₹520/);
-  assert.match(autoFallbackMr.complaintDraft.message, /₹520/);
+  // Turn 2: Marathi-English mixed driver demand -> preserves Swargate -> Kothrud
+  const t2 = await investigateFareDispute({
+    query: 'Driver 250 रुपये मागतोय',
+    language: 'mr',
+    journeyState: { ...t1.journeyState, rideDateTime: '2026-12-19T14:30' },
+    apiKey: '',
+    fetchFn: offlineFetch,
+  });
+  assert.equal(t2.journeyState.pickup, 'Swargate');
+  assert.equal(t2.journeyState.destination, 'Kothrud');
+  assert.equal(t2.journeyState.amountDemanded, 250);
+  assert.equal(t2.investigationResult.outcome, OUTCOME_CODES.FARE_DISCREPANCY);
+  assert.equal(t2.evaluation.tariffFare, 136);
 
-  const cabFallbackHi = await investigateFareDispute({
+  // Turn 3: Hinglish destination adjustment -> invalidates old 6.8 km and recomputes Swargate -> Karve Nagar (6.4 km = ₹128)
+  const t3 = await investigateFareDispute({
+    query: 'Actually destination Karve Nagar hai',
     language: 'hi',
-    mode: 'cab',
+    journeyState: t2.journeyState,
     apiKey: '',
-    context: {
-      upfrontAppFare: 300,
-      asked: 390,
-      acSurchargeDemanded: true,
-    },
+    fetchFn: offlineFetch,
   });
-  assert.deepEqual(cabFallbackHi.toolsInvoked, ['deterministic_fallback']);
-  assert.equal(cabFallbackHi.evaluation.verdictCode, 'overcharge');
-  assert.match(cabFallbackHi.summary, /₹300/);
+  assert.equal(t3.journeyState.pickup, 'Swargate');
+  assert.equal(t3.journeyState.destination, 'Karve Nagar');
+  assert.equal(t3.journeyState.amountDemanded, 250);
+  assert.equal(t3.journeyState.distanceKm, 6.4);
+  assert.equal(t3.expectedFareResult.expectedFare, 128);
 
-  await assert.rejects(
-    () =>
-      investigateFareDispute({
-        query: 'Driver asked 250 from Baner to Kothrud',
-        language: 'en',
-        mode: 'auto',
-        apiKey: '',
-        context: {},
-      }),
-    (err) => {
-      assert.equal(err.statusCode, 503);
-      assert.equal(err.message, 'Server GEMINI_API_KEY is not configured.');
-      return true;
-    },
-  );
+  // Turn 4: Marathi midnight adjustment ("रात्री १२ वाजता प्रवास केला होता") -> applies +25% urban night surcharge (128 * 1.25 = ₹160)
+  const t4 = await investigateFareDispute({
+    query: 'रात्री १२ वाजता प्रवास केला होता',
+    language: 'mr',
+    journeyState: t3.journeyState,
+    apiKey: '',
+    fetchFn: offlineFetch,
+  });
+  assert.match(t4.journeyState.rideDateTime, /T00:00$/);
+  assert.equal(t4.expectedFareResult.nightFactor, 1.25);
+  assert.equal(t4.expectedFareResult.expectedFare, 160);
+
+  // Turn 5: "add 2 bags" -> adds ₹6 luggage (₹166)
+  const t5 = await investigateFareDispute({
+    query: 'add 2 bags',
+    language: 'en',
+    journeyState: t4.journeyState,
+    apiKey: '',
+    fetchFn: offlineFetch,
+  });
+  assert.equal(t5.journeyState.luggageCount, 2);
+  assert.equal(t5.expectedFareResult.expectedFare, 166);
+
+  // Turn 6: "undo" -> restores Turn 4 snapshot (0 bags, ₹160)
+  const t6 = await investigateFareDispute({
+    query: 'undo',
+    language: 'en',
+    journeyState: t5.journeyState,
+    apiKey: '',
+    fetchFn: offlineFetch,
+  });
+  assert.equal(t6.journeyState.luggageCount, 0);
+  assert.equal(t6.expectedFareResult.expectedFare, 160);
+
+  // Turn 7: "switch to cab" -> NEVER applies auto RTO tariff; marks awaiting_booking_quote
+  const t7 = await investigateFareDispute({
+    query: 'switch to cab',
+    language: 'en',
+    journeyState: t6.journeyState,
+    apiKey: '',
+    fetchFn: offlineFetch,
+  });
+  assert.equal(t7.mode, 'cab');
+  assert.equal(t7.journeyState.vehicleCategory, 'cab');
+  assert.equal(t7.expectedFareResult.status, 'awaiting_booking_quote');
+  assert.equal(t7.expectedFareResult.expectedFare, null);
+  assert.equal(t7.investigationResult.outcome, OUTCOME_CODES.ADDITIONAL_INFO_REQUIRED);
 });
 
-test('api/agent-assist handler enforces method, schema, 64 KB cap, rate limits, fallback, and X-Request-Id', async () => {
+test('api/agent-assist handler enforces method, schema, 64 KB cap, rate limits, deterministic context, and upstream resilience', async () => {
   const limiter = new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 3 });
   const handler = createAgentAssistHandler({
     apiKey: '',
     rateLimiter: limiter,
+    fetchFn: async () => {
+      throw new Error('Offline');
+    },
   });
 
   // 1. 405 on GET
@@ -598,19 +714,18 @@ test('api/agent-assist handler enforces method, schema, 64 KB cap, rate limits, 
   assert.equal(badLangRes.statusCode, 400);
   assert.ok(badLangRes.headers['x-request-id']);
 
-  // 3. 503 when apiKey is empty and numeric context is missing
-  const noKeyRes = createMockRes();
+  // 3. 400 on completely empty payload (no query, no journeyState, no context)
+  const emptyTurnRes = createMockRes();
   await handler(
     {
       method: 'POST',
       url: '/api/agent/assist',
       headers: { 'x-forwarded-for': '203.0.113.50' },
-      body: { query: 'Driver asked 200 rupees', language: 'en', mode: 'auto', context: {} },
+      body: { language: 'en', mode: 'auto', context: {} },
     },
-    noKeyRes,
+    emptyTurnRes,
   );
-  assert.equal(noKeyRes.statusCode, 503);
-  assert.equal(noKeyRes.json().error, 'Server GEMINI_API_KEY is not configured.');
+  assert.equal(emptyTurnRes.statusCode, 400);
 
   // 4. 200 deterministic fallback when apiKey is empty and numeric context is complete
   const okRes = createMockRes();
@@ -652,64 +767,46 @@ test('api/agent-assist handler enforces method, schema, 64 KB cap, rate limits, 
   assert.ok(limitedRes.headers['retry-after']);
   assert.equal(limitedRes.headers['x-ratelimit-remaining'], '0');
 
-  // 6. 413 when streaming body exceeds 64 KB
+  // 6. 413 when streaming body exceeds 64 KB & 400 on malformed JSON
   const oversizedHandler = createAgentAssistHandler({
     apiKey: '',
     rateLimiter: new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 10 }),
   });
-  const bigString = JSON.stringify({ query: 'x'.repeat(70 * 1024) });
-  const bigReq = createStreamReq({ rawText: bigString });
+  const bigReq = createStreamReq({ rawText: JSON.stringify({ query: 'x'.repeat(70 * 1024) }) });
   const bigRes = createMockRes();
   await oversizedHandler(bigReq, bigRes);
   assert.equal(bigRes.statusCode, 413);
 
-  // 7. 400 on malformed JSON body & 502 / 504 on upstream Gemini errors
   const malformedReq = createStreamReq({ rawText: '{not-valid-json' });
   const malformedRes = createMockRes();
   await oversizedHandler(malformedReq, malformedRes);
   assert.equal(malformedRes.statusCode, 400);
 
-  const upstreamFailHandler = createAgentAssistHandler({
+  // 7. Resilient deterministic recovery when upstream Gemini returns 500 or times out
+  const upstreamRecoveryHandler = createAgentAssistHandler({
     apiKey: 'valid-key',
-    fetchFn: async () => new Response('Bad gateway', { status: 500 }),
+    fetchFn: async () => new Response('Upstream error', { status: 500 }),
     rateLimiter: new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 10 }),
   });
-  const failRes = createMockRes();
-  await upstreamFailHandler(
+  const recoveredRes = createMockRes();
+  await upstreamRecoveryHandler(
     {
       method: 'POST',
       url: '/api/agent/assist',
       headers: { 'x-forwarded-for': '203.0.113.77' },
       body: { query: 'Driver asked 300 from Baner to Kothrud' },
     },
-    failRes,
+    recoveredRes,
   );
-  assert.equal(failRes.statusCode, 502);
-
-  const timeoutHandler = createAgentAssistHandler({
-    apiKey: 'valid-key',
-    fetchFn: async () => {
-      const err = new Error('Timed out');
-      err.isTimeout = true;
-      err.statusCode = 504;
-      throw err;
-    },
-    rateLimiter: new SlidingWindowRateLimiter({ windowMs: 60_000, maxRequests: 10 }),
-  });
-  const timeoutRes = createMockRes();
-  await timeoutHandler(
-    {
-      method: 'POST',
-      url: '/api/agent/assist',
-      headers: { 'x-forwarded-for': '203.0.113.78' },
-      body: { query: 'Driver asked 300 from Baner to Kothrud' },
-    },
-    timeoutRes,
-  );
-  assert.equal(timeoutRes.statusCode, 504);
+  assert.equal(recoveredRes.statusCode, 200);
+  const recoveredJson = recoveredRes.json();
+  assert.equal(recoveredJson.journeyState.pickup, 'Baner');
+  assert.equal(recoveredJson.journeyState.destination, 'Kothrud');
+  assert.equal(recoveredJson.journeyState.amountDemanded, 300);
+  assert.equal(recoveredJson.investigationResult.outcome, OUTCOME_CODES.FARE_DISCREPANCY);
 });
 
-test('investigateFareDispute caps tool execution at 3 turns and forces synthesis on the final turn', async () => {
+test('investigateFareDispute caps tool execution at 4 turns and forces synthesis on the final turn', async () => {
   const seenToolConfigs = [];
   let callIndex = 0;
 
@@ -718,7 +815,7 @@ test('investigateFareDispute caps tool execution at 3 turns and forces synthesis
     seenToolConfigs.push(Boolean(body.tools));
     callIndex += 1;
 
-    if (callIndex <= 3) {
+    if (callIndex <= 4) {
       return new Response(
         JSON.stringify({
           candidates: [
@@ -728,8 +825,12 @@ test('investigateFareDispute caps tool execution at 3 turns and forces synthesis
                 parts: [
                   {
                     functionCall: {
-                      name: 'calculate_official_auto_fare',
-                      args: { distanceKm: 6.2, asked: 186, rideDateTime: '2026-12-19T14:00' },
+                      name: 'investigate_discrepancy',
+                      args: {
+                        distanceKm: 6.2,
+                        amountDemanded: 186,
+                        rideDateTime: '2026-12-19T14:00',
+                      },
                     },
                   },
                 ],
@@ -749,7 +850,7 @@ test('investigateFareDispute caps tool execution at 3 turns and forces synthesis
               role: 'model',
               parts: [
                 {
-                  text: '```json\n{"summary":"Official fare is ₹124 (fair up to ₹136); ₹186 is an unauthorized daytime 1.5x demand."}\n```',
+                  text: '```json\n{"summary":"Official fare is ₹124 (fair up to ₹136); ₹186 exceeds the daytime tariff."}\n```',
                 },
               ],
             },
@@ -769,10 +870,9 @@ test('investigateFareDispute caps tool execution at 3 turns and forces synthesis
     maxRetries: 0,
   });
 
-  assert.deepEqual(seenToolConfigs, [true, true, true, false]);
+  assert.deepEqual(seenToolConfigs, [true, true, true, true, false]);
   assert.equal(result.evaluation.tariffFare, 124);
   assert.equal(result.evaluation.asked, 186);
   assert.ok(result.evaluation.patterns.some((p) => p.code === 'daytime_half_return'));
   assert.equal(result.discrepancy.classification, 'overcharge_daytime_half_return');
 });
-

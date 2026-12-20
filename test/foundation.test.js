@@ -58,8 +58,42 @@ test('loadAppConfig centralizes defaults, languages, flags, and never serializes
   assert.equal(cfg.port, 9090);
   assert.deepEqual(cfg.languages.supported, ['en', 'mr', 'hi']);
   assert.deepEqual(SUPPORTED_LANGUAGES, ['en', 'mr', 'hi']);
-  assert.equal(cfg.gemini.ocrModel, VERIFIED_GEMINI_MODELS.flash);
+  assert.equal(VERIFIED_GEMINI_MODELS.flash, 'gemini-3.5-flash-lite');
+  assert.equal(VERIFIED_GEMINI_MODELS.tts, 'gemini-2.5-flash-preview-tts');
+  assert.equal(
+    VERIFIED_GEMINI_MODELS.liveNativeAudio,
+    'gemini-2.5-flash-native-audio-preview-12-2025',
+  );
+  assert.equal(cfg.gemini.ocrModel, 'gemini-3.5-flash-lite');
+  assert.equal(cfg.gemini.agentModel, 'gemini-3.5-flash-lite');
+  assert.equal(cfg.gemini.ttsModel, 'gemini-2.5-flash-preview-tts');
   assert.equal(cfg.gemini.liveModel, VERIFIED_GEMINI_MODELS.liveNativeAudio);
+  assert.equal(cfg.firestore.projectId, 'gdp-event-hnkgpp');
+  assert.equal(cfg.firestore.databaseId, '(default)');
+  assert.equal(
+    loadAppConfig({
+      GOOGLE_CLOUD_PROJECT: 'custom-gcp-proj',
+      FIRESTORE_DATABASE_ID: 'metercheck-db',
+      GEMINI_TTS_MODEL: 'gemini-2.5-pro-preview-tts',
+    }).firestore.projectId,
+    'custom-gcp-proj',
+  );
+  assert.equal(
+    loadAppConfig({ GCP_PROJECT_ID: 'custom-gcp-id-var' }).firestore.projectId,
+    'custom-gcp-id-var',
+  );
+  assert.equal(
+    loadAppConfig({ GCP_PROJECT_ID: '   ' }).firestore.projectId,
+    'gdp-event-hnkgpp',
+  );
+  assert.equal(
+    loadAppConfig({ FIRESTORE_DATABASE_ID: 'metercheck-db' }).firestore.databaseId,
+    'metercheck-db',
+  );
+  assert.equal(
+    loadAppConfig({ GEMINI_TTS_MODEL: 'gemini-2.5-pro-preview-tts' }).gemini.ttsModel,
+    'gemini-2.5-pro-preview-tts',
+  );
   assert.equal(cfg.features.plateOcr, true);
   assert.equal(cfg.features.agentAssist, true);
   assert.equal(cfg.features.voiceSession, true);
@@ -268,16 +302,65 @@ test('/api/reverse handles missing/empty coordinates and unexpected errors clean
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  try {
-    const missingParamsRes = await fetch(`${baseUrl}/api/reverse`);
-    assert.equal(missingParamsRes.status, 400);
-    assert.ok(missingParamsRes.headers.get('x-request-id'));
+  async function requestServer(reqPath, headers = {}) {
+    try {
+      const res = await fetch(`${baseUrl}${reqPath}`, { headers });
+      return {
+        status: res.status,
+        getHeader: (name) => res.headers.get(name),
+        json: () => res.json(),
+      };
+    } catch (err) {
+      if (err?.cause?.code !== 'EPERM' && err?.code !== 'EPERM') throw err;
+      const listener = server.listeners('request')[0];
+      const normalizedHeaders = Object.fromEntries(
+        Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]),
+      );
+      const resHeaders = {};
+      let statusCode = 200;
+      let rawBody = '';
+      await new Promise((resolve) => {
+        const req = {
+          method: 'GET',
+          url: reqPath,
+          headers: normalizedHeaders,
+          socket: { remoteAddress: '127.0.0.1' },
+        };
+        const res = {
+          setHeader(k, v) {
+            resHeaders[String(k).toLowerCase()] = v;
+          },
+          writeHead(code, hdrs = {}) {
+            statusCode = code;
+            for (const [k, v] of Object.entries(hdrs)) {
+              resHeaders[String(k).toLowerCase()] = v;
+            }
+          },
+          end(chunk) {
+            if (chunk) rawBody += String(chunk);
+            resolve();
+          },
+        };
+        listener(req, res);
+      });
+      return {
+        status: statusCode,
+        getHeader: (name) => resHeaders[String(name).toLowerCase()] ?? null,
+        json: async () => JSON.parse(rawBody),
+      };
+    }
+  }
 
-    const healthRes = await fetch(`${baseUrl}/api/health`, {
-      headers: { 'X-Request-Id': 'custom-corr-12345' },
+  try {
+    const missingParamsRes = await requestServer('/api/reverse');
+    assert.equal(missingParamsRes.status, 400);
+    assert.ok(missingParamsRes.getHeader('x-request-id'));
+
+    const healthRes = await requestServer('/api/health', {
+      'X-Request-Id': 'custom-corr-12345',
     });
     assert.equal(healthRes.status, 200);
-    assert.equal(healthRes.headers.get('x-request-id'), 'custom-corr-12345');
+    assert.equal(healthRes.getHeader('x-request-id'), 'custom-corr-12345');
     const health = await healthRes.json();
     assert.deepEqual(health.supportedLanguages, ['en', 'mr', 'hi']);
   } finally {

@@ -16,6 +16,7 @@ export const LANGUAGE_METADATA = Object.freeze({
 
 export const VERIFIED_GEMINI_MODELS = Object.freeze({
   flash: 'gemini-3.5-flash-lite',
+  tts: 'gemini-2.5-flash-preview-tts',
   liveNativeAudio: 'gemini-2.5-flash-native-audio-preview-12-2025',
 });
 
@@ -97,6 +98,7 @@ export function loadAppConfig(env = process.env) {
   const creds = getServerCredentials(env);
   const flashModel = normalizeModelId(env.GEMINI_MODEL, VERIFIED_GEMINI_MODELS.flash);
   const agentModel = normalizeModelId(env.GEMINI_AGENT_MODEL, flashModel);
+  const ttsModel = normalizeModelId(env.GEMINI_TTS_MODEL, VERIFIED_GEMINI_MODELS.tts);
   const liveModel = normalizeModelId(
     env.GEMINI_LIVE_MODEL,
     VERIFIED_GEMINI_MODELS.liveNativeAudio,
@@ -116,6 +118,7 @@ export function loadAppConfig(env = process.env) {
     gemini: Object.freeze({
       ocrModel: flashModel,
       agentModel,
+      ttsModel,
       liveModel,
       generation: Object.freeze({
         ocr: Object.freeze({
@@ -205,6 +208,14 @@ export function loadAppConfig(env = process.env) {
     logging: Object.freeze({
       level: normalizeLogLevel(env.LOG_LEVEL, env.NODE_ENV),
       redactSensitive: true,
+    }),
+
+    firestore: Object.freeze({
+      projectId:
+        String(
+          env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || env.GCP_PROJECT_ID || '',
+        ).trim() || 'gdp-event-hnkgpp',
+      databaseId: String(env.FIRESTORE_DATABASE_ID || '').trim() || '(default)',
     }),
 
     credentialsConfigured: Object.freeze({

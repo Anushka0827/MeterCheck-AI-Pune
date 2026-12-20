@@ -1,262 +1,195 @@
-import {
-  DEFAULT_TARIFF_CONFIG,
-  buildComplaint,
-  evaluateRide,
-} from './tariff-engine.js';
-import {
-  applyTranslationsToDom,
-  buildMultilingualComplaint,
-  normalizeLanguage,
-  t,
-} from './i18n.js';
-import { createVoiceController } from './voice-client.js';
-import { analyzeOnGroundContext } from './pune-on-ground.js';
-import { initMobileMvp } from './pwa-mobile.js';
-
-const VERDICT_ICONS = {
-  green: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
-  amber: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
-  red: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>`,
-};
-
-const METER_STATUS_LABELS = {
-  en: {
-    not_provided: 'Not entered',
-    unrecalibrated: 'Unrecalibrated',
-    flagged: 'Flagged',
-    aligned: 'Aligned',
-    not_applicable: 'Cab Booking',
-  },
-  mr: {
-    not_provided: 'नोंदवलेले नाही',
-    unrecalibrated: 'जुने मीटर',
-    flagged: 'तफावत आढळली',
-    aligned: 'योग्य मीटर',
-    not_applicable: 'कॅब बुकिंग',
-  },
-  hi: {
-    not_provided: 'दर्ज नहीं',
-    unrecalibrated: 'पुराना मीटर',
-    flagged: 'संदिग्ध मीटर',
-    aligned: 'सही मीटर',
-    not_applicable: 'कैब बुकिंग',
-  },
-};
-
-const VERDICT_STATUS_I18N = {
-  en: {
-    within_tariff: 'WITHIN TARIFF',
-    above_tariff: 'ABOVE TARIFF',
-    overcharge: 'OVERCHARGE',
-    within_booking: 'WITHIN BOOKED FARE',
-    minor_variance: 'MINOR VARIANCE',
-  },
-  mr: {
-    within_tariff: 'योग्य भाडे (दराच्या आत)',
-    above_tariff: 'दरापेक्षा थोडे जास्त',
-    overcharge: 'जादा भाडे (ओव्हरचार्ज)',
-    within_booking: 'बुकिंग भाड्याच्या आत',
-    minor_variance: 'थोडा फरक (+१०% आत)',
-  },
-  hi: {
-    within_tariff: 'उचित किराया (दर के भीतर)',
-    above_tariff: 'दर से थोड़ा अधिक',
-    overcharge: 'अधिक किराया (ओवरचार्ज)',
-    within_booking: 'बुकिंग किराये के भीतर',
-    minor_variance: 'मामूली अंतर (+10% भीतर)',
-  },
-};
-
-function formatDateTimeLocal(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${y}-${m}-${d}T${hh}:${mm}`;
-}
-
-function getTodayAtTimeLocal(hour, minute) {
-  const now = new Date();
-  now.setHours(hour, minute, 0, 0);
-  return formatDateTimeLocal(now);
-}
-
 /**
- * Pure client-side mirror of `lib/cab-dispute-rules.js` for zero-latency cab mode feedback.
- * Clearly framed as consumer-protection & aggregator booking analysis (not auto RTO meter law).
+ * @file public/js/app.js
+ * @description State-driven 8-screen consumer mobile & split-desktop application controller
+ * for MeterCheck (Pune & PCMC Auto-Rickshaw & Cab Fare Verification).
+ *
+ * Principles:
+ *  - Deterministic fare calculations (`tariff-engine.js` & `journey-state.js`)
+ *  - Interactive Google Maps JS primary view with seamless Leaflet light fallback (`map-view.js`)
+ *  - Real WebAudio 12-bar waveform & 10-state voice controller (`voice-client.js`)
+ *  - English, Hindi, and Marathi localization (`i18n.js`)
+ *  - Opt-in user-isolated persistence (`/api/storage`) + offline-ready Service Worker (`/sw.js`)
  */
-function evaluateCabModeClient({
-  distanceKm = null,
-  upfrontAppFare,
-  asked,
-  acSurchargeDemanded = false,
-  offAppDemand = false,
-}) {
-  const booked = Math.round(upfrontAppFare * 100) / 100;
-  const demanded = Math.round(asked * 100) / 100;
-  const fairLimit = Math.round(booked * 1.1);
-  const withinMax = booked + 5;
-  const aboveMax = Math.max(fairLimit, withinMax);
 
-  const flags = [];
-  if (acSurchargeDemanded) flags.push('unauthorized_ac_surcharge');
-  if (offAppDemand) flags.push('off_app_coercion');
-  if (demanded > fairLimit) flags.push('above_booked_fare');
+import { DEFAULT_TARIFF_CONFIG, evaluateRide } from './tariff-engine.js';
+import { resolvePuneRtoJurisdiction } from './pune-on-ground.js';
+import { buildEvidenceCardModel, shareOrDownloadEvidenceCard } from './pwa-mobile.js';
+import { fareSummary } from './fare-summary.js';
+import { createMapView } from './map-view.js';
+import * as I18nModule from './i18n.js';
+import * as VoiceModule from './voice-client.js';
+import * as JourneyModule from './journey-state.js';
 
-  let verdictCode;
-  let verdictLabel;
-  let verdictTone;
+const STORAGE_KEYS = Object.freeze({
+  profile: 'mc_user_profile_v2',
+  journeys: 'mc_saved_journeys_v2',
+  complaints: 'mc_saved_complaints_v2',
+  recentPlaces: 'mc_recent_places_v2',
+  splashShown: 'mc_splash_shown_v2',
+});
 
-  if (acSurchargeDemanded || offAppDemand || demanded > fairLimit) {
-    verdictCode = 'overcharge';
-    verdictLabel = 'Overcharge / Unauthorized Demand';
-    verdictTone = 'red';
-  } else if (demanded > withinMax) {
-    verdictCode = 'minor_variance';
-    verdictLabel = 'Above Booked Fare (Minor Variance)';
-    verdictTone = 'amber';
-  } else {
-    verdictCode = 'within_booking';
-    verdictLabel = 'Matches Booked Fare';
-    verdictTone = 'green';
-  }
-
-  return {
-    mode: 'cab',
-    distanceKm: Number.isFinite(distanceKm) && distanceKm > 0 ? distanceKm : null,
-    tariffFare: booked,
-    upfrontAppFare: booked,
-    fairLimit,
-    withinMax,
-    aboveMax,
-    asked: demanded,
-    overTariff: Math.round((demanded - booked) * 100) / 100,
-    overFairLimit: Math.max(0, Math.round((demanded - fairLimit) * 100) / 100),
-    verdictCode,
-    verdictLabel,
-    verdictTone,
-    flags,
-    meter: {
-      provided: false,
-      meter: null,
-      calibrated: null,
-      status: 'not_applicable',
-      flags: [],
-      message:
-        'Cab fares follow upfront booking & consumer rules (auto-rickshaw RTO meter card does not apply).',
-    },
-  };
-}
-
-const DEFAULT_PUNE_SUGGESTIONS = [
+const PUNE_POPULAR_HUBS = Object.freeze([
   { label: 'Pune Railway Station', secondaryText: 'Agarkar Nagar, Pune', lat: 18.5289, lng: 73.8744 },
   { label: 'Shivajinagar Metro Station', secondaryText: 'Shivajinagar, Pune', lat: 18.5314, lng: 73.8446 },
   { label: 'Swargate Bus Stand', secondaryText: 'Swargate, Pune', lat: 18.5018, lng: 73.8636 },
-  { label: 'Hinjewadi Phase 1', secondaryText: 'Rajiv Gandhi Infotech Park, Pune', lat: 18.5913, lng: 73.7389 },
-  { label: 'Hinjewadi Phase 2', secondaryText: 'Infosys Circle, Hinjewadi, Pune', lat: 18.5973, lng: 73.7186 },
-  { label: 'Hinjewadi Phase 3', secondaryText: 'TCS / Tech Mahindra, Pune', lat: 18.5825, lng: 73.6889 },
-  { label: 'Hadapsar Gadital', secondaryText: 'Hadapsar, Pune', lat: 18.5089, lng: 73.9259 },
-  { label: 'Magarpatta City', secondaryText: 'Hadapsar, Pune', lat: 18.5158, lng: 73.9272 },
-  { label: 'Kharadi EON IT Park', secondaryText: 'Kharadi, Pune', lat: 18.5515, lng: 73.9498 },
-  { label: 'Viman Nagar', secondaryText: 'Phoenix Marketcity, Pune', lat: 18.5679, lng: 73.9143 },
-  { label: 'Pune Airport (Lohegaon)', secondaryText: 'Lohegaon, Pune', lat: 18.5821, lng: 73.9197 },
   { label: 'Kothrud Stand', secondaryText: 'Paud Road, Kothrud, Pune', lat: 18.5074, lng: 73.8077 },
+  { label: 'Hinjewadi Phase 1', secondaryText: 'Rajiv Gandhi Infotech Park, Pune', lat: 18.5913, lng: 73.7389 },
+  { label: 'Pune Airport (Lohegaon)', secondaryText: 'Lohegaon, Pune', lat: 18.5821, lng: 73.9197 },
+  { label: 'Viman Nagar', secondaryText: 'Nagar Road, Pune', lat: 18.5679, lng: 73.9143 },
+  { label: 'Hadapsar Gadital', secondaryText: 'Hadapsar, Pune', lat: 18.5089, lng: 73.9259 },
   { label: 'Wakad Chowk', secondaryText: 'Wakad, Pimpri-Chinchwad', lat: 18.5987, lng: 73.7604 },
   { label: 'Baner Road', secondaryText: 'Baner, Pune', lat: 18.559, lng: 73.7868 },
-  { label: 'Katraj Chowk', secondaryText: 'Katraj, Pune', lat: 18.4529, lng: 73.8652 },
-  { label: 'PCMC Bhosari', secondaryText: 'Bhosari, Pimpri-Chinchwad', lat: 18.6298, lng: 73.8477 },
-];
+]);
 
-function buildOsmDirectionsLink(originCoords, destinationCoords) {
-  if (
-    originCoords &&
-    destinationCoords &&
-    Number.isFinite(originCoords.lat) &&
-    Number.isFinite(originCoords.lng) &&
-    Number.isFinite(destinationCoords.lat) &&
-    Number.isFinite(destinationCoords.lng)
-  ) {
-    const route = `${originCoords.lat.toFixed(5)},${originCoords.lng.toFixed(5)};${destinationCoords.lat.toFixed(5)},${destinationCoords.lng.toFixed(5)}`;
-    return `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(route)}`;
+const DEMO_JOURNEY_PRESET = Object.freeze({
+  pickup: 'Swargate Bus Stand',
+  destination: 'Kothrud Stand',
+  pickupCoords: { lat: 18.5018, lng: 73.8636 },
+  destinationCoords: { lat: 18.5074, lng: 73.8077 },
+});
+
+const OUTCOME_TONE_CLASS = Object.freeze({
+  consistent: 'outcome-success',
+  additional_info_required: 'outcome-warning',
+  recalibration_issue: 'outcome-warning',
+  exceeds_meter: 'outcome-error',
+  fare_discrepancy: 'outcome-error',
+  insufficient_evidence: 'outcome-warning',
+});
+
+const VOICE_STATE_FALLBACK_LABELS = Object.freeze({
+  idle: 'Idle',
+  requesting_permission: 'Requesting microphone permission',
+  connecting: 'Connecting',
+  listening: 'Listening',
+  processing: 'Processing',
+  speaking: 'Speaking',
+  waiting_confirmation: 'Waiting for confirmation',
+  reconnecting: 'Reconnecting',
+  error: 'Error',
+  ended: 'Ended',
+});
+
+// Defensive wrappers around sibling module exports
+const normalizeLanguage = (lang) =>
+  typeof I18nModule.normalizeLanguage === 'function'
+    ? I18nModule.normalizeLanguage(lang)
+    : ['en', 'hi', 'mr'].includes(String(lang || '').toLowerCase())
+      ? String(lang).toLowerCase()
+      : 'en';
+
+const t = (lang, key, fallback = '') =>
+  typeof I18nModule.t === 'function' ? I18nModule.t(lang, key, fallback) : fallback;
+
+const applyTranslations = (lang, root) => {
+  const fn = I18nModule.applyTranslations || I18nModule.applyTranslationsToDom;
+  if (typeof fn === 'function') {
+    return fn(lang, root);
   }
-  return 'https://www.openstreetmap.org/?mlat=18.5204&mlon=73.8567#map=12/18.5204/73.8567';
+  return normalizeLanguage(lang);
+};
+
+function computeTimeGreeting(lang, displayName = '') {
+  const cleanName = String(displayName || '').trim();
+  if (typeof I18nModule.getTimeAwareGreeting === 'function') {
+    return I18nModule.getTimeAwareGreeting(lang, new Date(), cleanName);
+  }
+  const hour = new Date().getHours();
+  const baseKey =
+    hour >= 5 && hour < 12
+      ? 'greeting.morning'
+      : hour >= 12 && hour < 17
+        ? 'greeting.afternoon'
+        : 'greeting.evening';
+  const baseFallback =
+    hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 17
+        ? 'Good afternoon'
+        : 'Good evening';
+  const base = t(lang, baseKey, baseFallback);
+  return cleanName ? `${base}, ${cleanName}` : base;
 }
 
-function decodePolyline(encoded) {
-  if (typeof encoded !== 'string' || encoded.length === 0) return [];
-  const points = [];
-  let index = 0;
-  let lat = 0;
-  let lng = 0;
-
-  while (index < encoded.length) {
-    let shift = 0;
-    let result = 0;
-    let byte;
-    do {
-      byte = encoded.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20 && index < encoded.length);
-    const deltaLat = result & 1 ? ~(result >> 1) : result >> 1;
-    lat += deltaLat;
-
-    shift = 0;
-    result = 0;
-    do {
-      if (index >= encoded.length) break;
-      byte = encoded.charCodeAt(index++) - 63;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    } while (byte >= 0x20);
-    const deltaLng = result & 1 ? ~(result >> 1) : result >> 1;
-    lng += deltaLng;
-
-    points.push([lat / 1e5, lng / 1e5]);
-  }
-  return points;
+function formatLocalDateTimeInput(date = new Date()) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${day}T${hh}:${mm}`;
 }
 
-function buildGoogleMapsLink(origin, destination) {
-  const url = new URL('https://www.google.com/maps/dir/');
-  url.searchParams.set('api', '1');
-  if (origin) url.searchParams.set('origin', origin);
-  if (destination) url.searchParams.set('destination', destination);
-  url.searchParams.set('travelmode', 'driving');
-  return url.toString();
+function formatReadableDateTime(isoStr, lang = 'en') {
+  if (!isoStr) return '—';
+  const parsed = new Date(isoStr);
+  if (Number.isNaN(parsed.getTime())) return String(isoStr);
+  const bcp47 = I18nModule.BCP47_MAP?.[lang] || 'en-IN';
+  try {
+    return parsed.toLocaleString(bcp47, { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return parsed.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+}
+
+function readJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors in private browsing
+  }
+}
+
+function parseOptionalNumber(rawValue) {
+  if (rawValue === null || rawValue === undefined) return null;
+  const trimmed = String(rawValue).replace(/[₹,\s]/g, '').trim();
+  if (!trimmed) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : Number.NaN;
 }
 
 /**
- * Resize an uploaded meter/plate image client-side (max 1600px on longest side)
- * so phone camera uploads stay fast and well under the 5 MB limit.
+ * Resize uploaded meter/plate/screenshot images client-side (max 1600px) so mobile photos stay fast
+ * and never exceed 5 MB; images stay strictly in memory and are never persisted.
  */
-async function prepareImageForUpload(file) {
+async function prepareImageForOcr(file) {
   if (
     file.size <= 1.2 * 1024 * 1024 &&
     ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
   ) {
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error('Failed to read image file.'));
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read selected photo.'));
       reader.readAsDataURL(file);
     });
-    const base64 = String(dataUrl).split(',')[1];
-    return { base64, mimeType: file.type, previewUrl: String(dataUrl) };
+    const base64 = dataUrl.split(',')[1] || '';
+    return { base64, mimeType: file.type, previewUrl: dataUrl };
   }
 
-  const bitmapUrl = URL.createObjectURL(file);
+  const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Could not decode selected image.'));
-      el.src = bitmapUrl;
+      el.src = objectUrl;
     });
 
     const maxDim = 1600;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
     const width = Math.max(1, Math.round(img.width * scale));
     const height = Math.max(1, Math.round(img.height * scale));
 
@@ -267,62 +200,115 @@ async function prepareImageForUpload(file) {
     ctx.drawImage(img, 0, 0, width, height);
 
     const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    const base64 = dataUrl.split(',')[1];
+    const base64 = dataUrl.split(',')[1] || '';
     return { base64, mimeType: 'image/jpeg', previewUrl: dataUrl };
   } finally {
-    URL.revokeObjectURL(bitmapUrl);
+    URL.revokeObjectURL(objectUrl);
   }
 }
 
-function initThemeToggle() {
-  const toggleBtn = document.getElementById('theme-toggle');
-  const meta = document.querySelector('meta[name="color-scheme"]');
-  const mql = window.matchMedia('(prefers-color-scheme: dark)');
+function createFallbackJourneyStore(initial = {}, tariffConfig = DEFAULT_TARIFF_CONFIG) {
+  let state = {
+    pickup: '',
+    destination: '',
+    pickupCoords: null,
+    destinationCoords: null,
+    distanceKm: null,
+    durationMinutes: null,
+    durationText: '',
+    encodedPolyline: '',
+    routeBand: null,
+    rideDateTime: formatLocalDateTimeInput(),
+    vehicleCategory: 'auto',
+    municipalZone: 'urban',
+    luggageCount: 0,
+    meterReading: null,
+    amountDemanded: null,
+    upfrontAppFare: null,
+    additionalCharges: 0,
+    acSurchargeDemanded: false,
+    vehicleRegistration: '',
+    preferredLanguage: 'en',
+    evidenceConfidence: { meter: null, plate: null, booking: null },
+    expectedFareResult: null,
+    investigationResult: null,
+    revision: 0,
+    ...initial,
+  };
+  const listeners = new Set();
+  const tokens = new Map();
+  const history = [];
 
-  const getSystemTheme = () => (mql.matches ? 'dark' : 'light');
-
-  const getCurrentRenderedTheme = () => {
-    try {
-      const stored = localStorage.getItem('color-scheme');
-      if (stored === 'light' || stored === 'dark') return stored;
-    } catch {}
-    return getSystemTheme();
+  const notify = (prev) => {
+    for (const fn of listeners) fn({ ...state }, prev);
   };
 
-  const applyMeta = (value) => {
-    if (meta) meta.content = value || 'light dark';
-  };
-
-  toggleBtn?.addEventListener('click', () => {
-    const current = getCurrentRenderedTheme();
-    const target = current === 'dark' ? 'light' : 'dark';
-    const system = getSystemTheme();
-
-    try {
-      if (target === system) {
-        localStorage.removeItem('color-scheme');
-        applyMeta('light dark');
-      } else {
-        localStorage.setItem('color-scheme', target);
-        applyMeta(target);
+  return {
+    getState: () => ({ ...state }),
+    updateJourney(patch = {}) {
+      const prev = { ...state };
+      history.push(prev);
+      if (history.length > 25) history.shift();
+      state = { ...state, ...patch, revision: state.revision + 1 };
+      if (typeof JourneyModule.calculateExpectedFareForJourney === 'function') {
+        state.expectedFareResult = JourneyModule.calculateExpectedFareForJourney(state, tariffConfig);
       }
-    } catch {
-      applyMeta(target === system ? 'light dark' : target);
-    }
-  });
-
-  window.addEventListener('storage', (event) => {
-    if (event.key === 'color-scheme') {
-      applyMeta(
-        event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'light dark',
-      );
-    }
-  });
+      notify(prev);
+      return { ...state };
+    },
+    addLuggage(c = 1) {
+      return this.updateJourney({ luggageCount: Math.max(0, (state.luggageCount || 0) + c) });
+    },
+    removeLuggage(c = 1) {
+      return this.updateJourney({ luggageCount: Math.max(0, (state.luggageCount || 0) - c) });
+    },
+    canUndo: () => history.length > 0,
+    undo() {
+      if (!history.length) return { ...state };
+      const prev = state;
+      state = { ...history.pop(), revision: prev.revision + 1 };
+      notify(prev);
+      return { ...state };
+    },
+    resetJourney({ keepPreferences = true } = {}) {
+      const prev = { ...state };
+      const lang = state.preferredLanguage;
+      state = {
+        ...createFallbackJourneyStore({}, tariffConfig).getState(),
+        ...(keepPreferences ? { preferredLanguage: lang } : {}),
+        revision: prev.revision + 1,
+      };
+      notify(prev);
+      return { ...state };
+    },
+    nextAsyncToken(ch = 'default') {
+      const v = (tokens.get(ch) || 0) + 1;
+      tokens.set(ch, v);
+      return v;
+    },
+    isLatestToken(ch = 'default', tok) {
+      return tokens.get(ch) === tok;
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
 }
 
-async function init() {
-  initThemeToggle();
+async function initApp() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
+  // 1. Register Offline-First Service Worker
+  if ('serviceWorker' in navigator) {
+    const regSw = () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    };
+    if (document.readyState === 'complete') regSw();
+    else window.addEventListener('load', regSw, { once: true });
+  }
+
+  // 2. Load Tariff Config (fallback to bundled DEFAULT_TARIFF_CONFIG offline)
   let tariffConfig = DEFAULT_TARIFF_CONFIG;
   try {
     const res = await fetch('/config/tariff.json');
@@ -330,1833 +316,3010 @@ async function init() {
       tariffConfig = await res.json();
     }
   } catch {
-    // Fallback to bundled DEFAULT_TARIFF_CONFIG
+    // Offline fallback uses DEFAULT_TARIFF_CONFIG
   }
 
-  const els = {
-    langBtns: document.querySelectorAll('.lang-btn'),
-    modeAutoBtn: document.getElementById('mode-auto-btn'),
-    modeCabBtn: document.getElementById('mode-cab-btn'),
-    cabFieldsGroup: document.getElementById('cab-fields-group'),
-    cabUpfront: document.getElementById('cab-upfront-input'),
-    cabUpfrontError: document.getElementById('cab-upfront-error'),
-    cabAcCheckbox: document.getElementById('cab-ac-checkbox'),
-    cabOffappCheckbox: document.getElementById('cab-offapp-checkbox'),
-    autoBagsField: document.getElementById('auto-bags-field'),
-    autoZoneFieldset: document.getElementById('auto-zone-fieldset'),
-    autoMeterBox: document.getElementById('auto-meter-box'),
-    distanceReqStar: document.getElementById('distance-req-star'),
-
-    voiceMicBtn: document.getElementById('voice-mic-btn'),
-    voiceMicLabel: document.getElementById('voice-mic-label'),
-    voiceStopBtn: document.getElementById('voice-stop-btn'),
-    voiceStatusText: document.getElementById('voice-status-text'),
-    agentQueryInput: document.getElementById('agent-query-input'),
-    agentSubmitBtn: document.getElementById('agent-submit-btn'),
-    agentSubmitLabel: document.getElementById('agent-submit-label'),
-    agentPromptChips: document.querySelectorAll('.ai-prompt-chip'),
-    agentErrorBanner: document.getElementById('agent-error-banner'),
-    agentFindingsCard: document.getElementById('agent-findings-card'),
-    agentClassificationBadge: document.getElementById('agent-classification-badge'),
-    agentConfidencePill: document.getElementById('agent-confidence-pill'),
-    agentSummaryText: document.getElementById('agent-summary-text'),
-    agentUncertaintyNote: document.getElementById('agent-uncertainty-note'),
-    agentCitationsWrap: document.getElementById('agent-citations-wrap'),
-    agentCitationsList: document.getElementById('agent-citations-list'),
-    agentActionsWrap: document.getElementById('agent-actions-wrap'),
-    agentActionsList: document.getElementById('agent-actions-list'),
-
-    distance: document.getElementById('distance-input'),
-    distanceError: document.getElementById('distance-error'),
-    asked: document.getElementById('asked-input'),
-    askedError: document.getElementById('asked-error'),
-    datetime: document.getElementById('datetime-input'),
-    datetimeError: document.getElementById('datetime-error'),
-    setNowBtn: document.getElementById('set-now-btn'),
-    bags: document.getElementById('bags-input'),
-    bagsDec: document.getElementById('bags-dec'),
-    bagsInc: document.getElementById('bags-inc'),
-    zoneUrban: document.getElementById('zone-urban'),
-    zoneRural: document.getElementById('zone-rural'),
-    meter: document.getElementById('meter-input'),
-    meterError: document.getElementById('meter-error'),
-    vehicle: document.getElementById('vehicle-input'),
-    route: document.getElementById('route-input'),
-    name: document.getElementById('name-input'),
-    mobile: document.getElementById('mobile-input'),
-
-    plateDropzone: document.getElementById('plate-dropzone'),
-    platePhotoInput: document.getElementById('plate-photo-input'),
-    clearPlateBtn: document.getElementById('clear-plate-btn'),
-    platePreviewCard: document.getElementById('plate-preview-card'),
-    platePreviewImg: document.getElementById('plate-preview-img'),
-    plateOcrLoading: document.getElementById('plate-ocr-loading'),
-    plateOcrResult: document.getElementById('plate-ocr-result'),
-    plateOcrHeading: document.getElementById('plate-ocr-heading'),
-    plateConfidencePill: document.getElementById('plate-confidence-pill'),
-    plateRtoBadge: document.getElementById('plate-rto-badge'),
-    plateOcrNote: document.getElementById('plate-ocr-note'),
-    plateOcrError: document.getElementById('plate-ocr-error'),
-
-    exampleBannerDesc: document.getElementById('example-banner-desc'),
-    loadHinjewadiBtn: document.getElementById('load-hinjewadi-btn'),
-    presetDemoBtn: document.getElementById('preset-demo-btn'),
-    presetNightBtn: document.getElementById('preset-night-btn'),
-    presetOldMeterBtn: document.getElementById('preset-old-meter-btn'),
-    clearFormBtn: document.getElementById('clear-form-btn'),
-
-    pickup: document.getElementById('pickup-input'),
-    drop: document.getElementById('drop-input'),
-    pickupDropdown: document.getElementById('pickup-dropdown'),
-    dropDropdown: document.getElementById('drop-dropdown'),
-    pinModePickupBtn: document.getElementById('pin-mode-pickup'),
-    pinModeDropBtn: document.getElementById('pin-mode-drop'),
-    useGpsBtn: document.getElementById('use-gps-btn'),
-    swapRouteBtn: document.getElementById('swap-route-btn'),
-    calcRouteBtn: document.getElementById('calc-route-btn'),
-    routeStatus: document.getElementById('route-status'),
-    openOsmLink: document.getElementById('open-osm-link'),
-    openGmapsLink: document.getElementById('open-gmaps-link'),
-    routeMapWrap: document.getElementById('route-map-wrap'),
-    routeMapEl: document.getElementById('route-map'),
-    routePresetBtns: document.querySelectorAll('.route-preset-btn'),
-
-    ocrDropzone: document.getElementById('ocr-dropzone'),
-    trySampleMeterBtn: document.getElementById('try-sample-meter-btn'),
-    photoInput: document.getElementById('meter-photo-input'),
-    clearPhotoBtn: document.getElementById('clear-photo-btn'),
-    ocrPreviewCard: document.getElementById('ocr-preview-card'),
-    ocrPreviewImg: document.getElementById('ocr-preview-img'),
-    ocrLoading: document.getElementById('ocr-loading'),
-    ocrResult: document.getElementById('ocr-result'),
-    ocrResultHeading: document.getElementById('ocr-result-heading'),
-    ocrConfidencePill: document.getElementById('ocr-confidence-pill'),
-    ocrResultNote: document.getElementById('ocr-result-note'),
-    ocrError: document.getElementById('ocr-error'),
-
-    slipModeLabel: document.getElementById('slip-mode-label'),
-    zoneNightBadge: document.getElementById('zone-night-badge'),
-    verdictBanner: document.getElementById('verdict-banner'),
-    verdictIcon: document.getElementById('verdict-icon'),
-    verdictStatus: document.getElementById('verdict-status'),
-    verdictSummary: document.getElementById('verdict-summary'),
-    figTariffLabel: document.getElementById('fig-tariff-label'),
-    figTariff: document.getElementById('fig-tariff'),
-    figTariffSub: document.getElementById('fig-tariff-sub'),
-    figFairLabel: document.getElementById('fig-fair-label'),
-    figFair: document.getElementById('fig-fair'),
-    figFairSub: document.getElementById('fig-fair-sub'),
-    figAskedLabel: document.getElementById('fig-asked-label'),
-    figAsked: document.getElementById('fig-asked'),
-    figAskedDiff: document.getElementById('fig-asked-diff'),
-    fareGauge: document.getElementById('fare-gauge'),
-    gaugeGreen: document.getElementById('gauge-zone-green'),
-    gaugeAmber: document.getElementById('gauge-zone-amber'),
-    gaugeRed: document.getElementById('gauge-zone-red'),
-    gaugePin: document.getElementById('gauge-pin'),
-    gaugePinLabel: document.getElementById('gauge-pin-label'),
-    gaugeTickFair: document.getElementById('gauge-tick-fair'),
-    gaugeTickAmber: document.getElementById('gauge-tick-amber'),
-    slipFootnote: document.getElementById('slip-footnote'),
-    fairKmInline: document.getElementById('fair-km-inline'),
-    fareBreakdown: document.getElementById('fare-breakdown'),
-    onGroundInsights: document.getElementById('on-ground-insights'),
-    meterCheckCard: document.getElementById('meter-check-card'),
-    meterStatusBadge: document.getElementById('meter-status-badge'),
-    meterCheckStatus: document.getElementById('meter-check-status'),
-    meterFlagsList: document.getElementById('meter-flags-list'),
-    jumpComplaintBtn: document.getElementById('jump-complaint-btn'),
-
-    complaintText: document.getElementById('complaint-text'),
-    resetComplaintBtn: document.getElementById('reset-complaint-btn'),
-    copyComplaintBtn: document.getElementById('copy-complaint-btn'),
-    whatsappLink: document.getElementById('whatsapp-link'),
-    copyStatus: document.getElementById('copy-status'),
+  // 3. Load User Profile & Opt-In Saved History
+  const storedProfile = readJsonStorage(STORAGE_KEYS.profile, null);
+  let profile = {
+    uid: storedProfile?.uid || '',
+    sessionToken: storedProfile?.sessionToken || '',
+    displayName: typeof storedProfile?.displayName === 'string' ? storedProfile.displayName.trim() : '',
+    preferredLanguage: normalizeLanguage(storedProfile?.preferredLanguage || 'en'),
+    historyOptIn: Boolean(storedProfile?.historyOptIn),
+    isGuest: storedProfile?.isGuest !== false,
+    onboarded: Boolean(storedProfile?.onboarded),
   };
 
-  let currentLang = 'en';
-  try {
-    currentLang = normalizeLanguage(localStorage.getItem('metercheck-lang') || 'en');
-  } catch {
-    currentLang = 'en';
+  let savedJourneys = Array.isArray(readJsonStorage(STORAGE_KEYS.journeys, []))
+    ? readJsonStorage(STORAGE_KEYS.journeys, [])
+    : [];
+  let savedComplaints = Array.isArray(readJsonStorage(STORAGE_KEYS.complaints, []))
+    ? readJsonStorage(STORAGE_KEYS.complaints, [])
+    : [];
+  let recentPlaces = Array.isArray(readJsonStorage(STORAGE_KEYS.recentPlaces, []))
+    ? readJsonStorage(STORAGE_KEYS.recentPlaces, [])
+    : [];
+
+  function persistLocalProfile() {
+    writeJsonStorage(STORAGE_KEYS.profile, profile);
   }
-  let currentMode = 'auto';
-  let latestRouteBand = null;
-  let complaintEditedManually = false;
 
-  // Pre-load verified example values on first load
-  els.datetime.value = getTodayAtTimeLocal(14, 30);
+  // 4. Canonical Journey Store
+  const journeyStore =
+    typeof JourneyModule.createJourneyStore === 'function'
+      ? JourneyModule.createJourneyStore(
+          {
+            preferredLanguage: profile.preferredLanguage,
+            rideDateTime: formatLocalDateTimeInput(),
+          },
+          { tariffConfig },
+        )
+      : createFallbackJourneyStore(
+          {
+            preferredLanguage: profile.preferredLanguage,
+            rideDateTime: formatLocalDateTimeInput(),
+          },
+          tariffConfig,
+        );
 
-  // Initialize installable mobile PWA shell, Live GPS Trip Odometer, and Evidence Card stamping
-  initMobileMvp({
-    onDistanceUpdate: () => {
-      render();
+  // 5. Query DOM Elements (1-to-1 matched with public/index.html)
+  const els = {
+    appShell: document.getElementById('app-shell'),
+    mapStage: document.getElementById('map-stage'),
+    mapCanvas: document.getElementById('map-canvas'),
+    mapPinBanner: document.getElementById('map-pin-banner'),
+    mapPinPickupBtn: document.getElementById('map-pin-pickup-btn'),
+    mapPinDestBtn: document.getElementById('map-pin-dest-btn'),
+    mapPinDoneBtn: document.getElementById('map-pin-done-btn'),
+
+    topbar: document.getElementById('app-topbar'),
+    topbarBackBtn: document.getElementById('topbar-back-btn'),
+    topbarBrand: document.getElementById('topbar-brand'),
+    offlineStatusPill: document.getElementById('offline-status-pill'),
+    modeToggleBtns: document.querySelectorAll('.mode'),
+    splashLangBtns: document.querySelectorAll('#welcome-splash .language-switch [data-lang]'),
+    splashEnterBtn: document.getElementById('enter'),
+    splashStartBtn: document.getElementById('start'),
+    splashTalkBtn: document.getElementById('talk'),
+    splashSpeakBtn: document.getElementById('speak'),
+    splashSampleBtn: document.getElementById('sample'),
+    splashGoBtns: document.querySelectorAll('[data-go]'),
+    langBtnEn: document.getElementById('lang-btn-en'),
+    langBtnHi: document.getElementById('lang-btn-hi'),
+    langBtnMr: document.getElementById('lang-btn-mr'),
+
+    screens: {
+      welcome: document.getElementById('screen-welcome'),
+      home: document.getElementById('screen-home'),
+      locations: document.getElementById('screen-locations'),
+      'route-vehicle': document.getElementById('screen-route-vehicle'),
+      'expected-fare': document.getElementById('screen-expected-fare'),
+      'verify-fare': document.getElementById('screen-verify-fare'),
+      result: document.getElementById('screen-result'),
+      complaint: document.getElementById('screen-complaint'),
+      activity: document.getElementById('screen-activity'),
+      profile: document.getElementById('screen-profile'),
+    },
+
+    // Screen 1: Welcome
+    welcomeSplash: document.getElementById('welcome-splash'),
+    welcomeOnboarding: document.getElementById('welcome-onboarding'),
+    onboardingNameInput: document.getElementById('onboarding-name-input'),
+    onboardingLangBtns: document.querySelectorAll('.onboarding-lang-btn'),
+    onboardingContinueBtn: document.getElementById('onboarding-continue-btn'),
+    onboardingGuestBtn: document.getElementById('onboarding-guest-btn'),
+
+    // Screen 2: Home
+    homeGreeting: document.getElementById('home-greeting'),
+    homeHeadline: document.getElementById('home-headline'),
+    homeSearchTrigger: document.getElementById('home-search-trigger'),
+    homeResumeCard: document.getElementById('home-resume-card'),
+    homeResumeRoute: document.getElementById('home-resume-route'),
+    homeResumeBtn: document.getElementById('home-resume-btn'),
+    homeVoiceBtn: document.getElementById('home-voice-btn'),
+    homeDemoBtn: document.getElementById('home-demo-btn'),
+    homeRecentSection: document.getElementById('home-recent-section'),
+    homeRecentList: document.getElementById('home-recent-list'),
+
+    // Screen 3: Locations
+    pickupInput: document.getElementById('pickup-input'),
+    pickupClearBtn: document.getElementById('pickup-clear-btn'),
+    destinationInput: document.getElementById('destination-input'),
+    destinationClearBtn: document.getElementById('destination-clear-btn'),
+    swapLocationsBtn: document.getElementById('swap-locations-btn'),
+    useGpsBtn: document.getElementById('use-gps-btn'),
+    pinOnMapBtn: document.getElementById('pin-on-map-btn'),
+    locationStatusBanner: document.getElementById('location-status-banner'),
+    placesListHeading: document.getElementById('places-list-heading'),
+    placesSuggestionsList: document.getElementById('places-suggestions-list'),
+    confirmLocationsBtn: document.getElementById('confirm-locations-btn'),
+
+    // Screen 4: Route & Vehicle
+    rvRouteSummary: document.getElementById('rv-route-summary'),
+    rvDistanceVal: document.getElementById('rv-distance-val'),
+    rvDurationVal: document.getElementById('rv-duration-val'),
+    rvRouteBandNote: document.getElementById('rv-route-band-note'),
+    rvEditLocationsBtn: document.getElementById('rv-edit-locations-btn'),
+    rvManualDistanceWrap: document.getElementById('rv-manual-distance-wrap'),
+    rvManualDistanceInput: document.getElementById('rv-manual-distance-input'),
+    vehicleCardAuto: document.getElementById('vehicle-card-auto'),
+    vehicleCardCab: document.getElementById('vehicle-card-cab'),
+    viewExpectedFareBtn: document.getElementById('view-expected-fare-btn'),
+
+    // Screen 5: Expected Fare
+    expectedFareAmount: document.getElementById('expected-fare-amount'),
+    efRouteLine: document.getElementById('ef-route-line'),
+    efDistanceChip: document.getElementById('ef-distance-chip'),
+    efDurationChip: document.getElementById('ef-duration-chip'),
+    efVehicleChip: document.getElementById('ef-vehicle-chip'),
+    efTariffSource: document.getElementById('ef-tariff-source'),
+    efEffectiveDate: document.getElementById('ef-effective-date'),
+    fareBreakdownDetails: document.getElementById('fare-breakdown-details'),
+    efBreakdownList: document.getElementById('ef-breakdown-list'),
+    efDetourNote: document.getElementById('ef-detour-note'),
+    conditionDatetimeInput: document.getElementById('condition-datetime-input'),
+    conditionNowBtn: document.getElementById('condition-now-btn'),
+    autoConditionsGroup: document.getElementById('auto-conditions-group'),
+    zoneBtnUrban: document.getElementById('zone-btn-urban'),
+    zoneBtnRural: document.getElementById('zone-btn-rural'),
+    luggageDecBtn: document.getElementById('luggage-dec-btn'),
+    luggageCountVal: document.getElementById('luggage-count-val'),
+    luggageIncBtn: document.getElementById('luggage-inc-btn'),
+    cabConditionsGroup: document.getElementById('cab-conditions-group'),
+    cabUpfrontFareInput: document.getElementById('cab-upfront-fare-input'),
+    checkActualFareBtn: document.getElementById('check-actual-fare-btn'),
+    editJourneyBtn: document.getElementById('edit-journey-btn'),
+
+    // Screen 6: Fare Verification
+    verifyDemandedInput: document.getElementById('verify-demanded-input'),
+    verifyDemandedError: document.getElementById('verify-demanded-error'),
+    verifyAutoMeterSection: document.getElementById('verify-auto-meter-section'),
+    verifyMeterInput: document.getElementById('verify-meter-input'),
+    meterPhotoInput: document.getElementById('meter-photo-input'),
+    meterScanTriggerBtn: document.getElementById('meter-scan-trigger-btn'),
+    meterOcrFeedback: document.getElementById('meter-ocr-feedback'),
+    meterOcrThumb: document.getElementById('meter-ocr-thumb'),
+    meterOcrConfidence: document.getElementById('meter-ocr-confidence'),
+    meterOcrClearBtn: document.getElementById('meter-ocr-clear-btn'),
+    meterOcrNote: document.getElementById('meter-ocr-note'),
+    verifyCabBookingSection: document.getElementById('verify-cab-booking-section'),
+    verifyCabBookedInput: document.getElementById('verify-cab-booked-input'),
+    verifyCabBookedError: document.getElementById('verify-cab-booked-error'),
+    cabScreenshotInput: document.getElementById('cab-screenshot-input'),
+    cabScreenshotBtn: document.getElementById('cab-screenshot-btn'),
+    cabOcrFeedback: document.getElementById('cab-ocr-feedback'),
+    cabOcrConfidence: document.getElementById('cab-ocr-confidence'),
+    cabOcrClearBtn: document.getElementById('cab-ocr-clear-btn'),
+    cabOcrNote: document.getElementById('cab-ocr-note'),
+    verifyCabAcCheckbox: document.getElementById('verify-cab-ac-checkbox'),
+    verifyPlateInput: document.getElementById('verify-plate-input'),
+    platePhotoInput: document.getElementById('plate-photo-input'),
+    plateScanTriggerBtn: document.getElementById('plate-scan-trigger-btn'),
+    plateOcrFeedback: document.getElementById('plate-ocr-feedback'),
+    plateOcrThumb: document.getElementById('plate-ocr-thumb'),
+    plateOcrConfidence: document.getElementById('plate-ocr-confidence'),
+    plateOcrRto: document.getElementById('plate-ocr-rto'),
+    plateOcrClearBtn: document.getElementById('plate-ocr-clear-btn'),
+    plateOcrNote: document.getElementById('plate-ocr-note'),
+    verifyExtraChargesInput: document.getElementById('verify-extra-charges-input'),
+    runVerifyFareBtn: document.getElementById('run-verify-fare-btn'),
+
+    // Screen 7: AI Investigation Result
+    resultOutcomeBadge: document.getElementById('result-outcome-badge'),
+    resultRoute: document.getElementById('result-route'),
+    resExpectedFare: document.getElementById('res-expected-fare'),
+    resMeterReading: document.getElementById('res-meter-reading'),
+    resDemandedFare: document.getElementById('res-demanded-fare'),
+    resDifferenceVal: document.getElementById('res-difference-val'),
+    resultExplanation: document.getElementById('result-explanation'),
+    readResultBtn: document.getElementById('read-result'),
+    resultEvidenceList: document.getElementById('result-evidence-list'),
+    resultMissingWrap: document.getElementById('result-missing-wrap'),
+    resultMissingList: document.getElementById('result-missing-list'),
+    resultNextAction: document.getElementById('result-next-action'),
+    resultSaveToast: document.getElementById('result-save-toast'),
+    actionAskAiBtn: document.getElementById('action-ask-ai-btn'),
+    actionPrepareComplaintBtn: document.getElementById('action-prepare-complaint-btn'),
+    actionSaveJourneyBtn: document.getElementById('action-save-journey-btn'),
+
+    // Screen 8: RTO Complaint
+    complaintStatusPill: document.getElementById('complaint-status-pill'),
+    complaintSummaryGrid: document.getElementById('complaint-summary-grid'),
+    complaintVehicleInput: document.getElementById('complaint-vehicle-input'),
+    complaintResetBtn: document.getElementById('complaint-reset-btn'),
+    complaintTextarea: document.getElementById('complaint-textarea'),
+    complaintFeedbackMsg: document.getElementById('complaint-feedback-msg'),
+    complaintWhatsappLink: document.getElementById('complaint-whatsapp-link'),
+    complaintCopyBtn: document.getElementById('complaint-copy-btn'),
+    complaintShareCardBtn: document.getElementById('complaint-share-card-btn'),
+
+    // Activity & Profile Tabs
+    activityClearAllBtn: document.getElementById('activity-clear-all-btn'),
+    activityOptinBanner: document.getElementById('activity-optin-banner'),
+    activityEmptyState: document.getElementById('activity-empty-state'),
+    activityStartBtn: document.getElementById('activity-start-btn'),
+    activityJourneysSection: document.getElementById('activity-journeys-section'),
+    activityJourneysList: document.getElementById('activity-journeys-list'),
+    activityComplaintsSection: document.getElementById('activity-complaints-section'),
+    activityComplaintsList: document.getElementById('activity-complaints-list'),
+
+    profileNameInput: document.getElementById('profile-name-input'),
+    profileLangBtns: document.querySelectorAll('.profile-lang-btn'),
+    profileOptinCheckbox: document.getElementById('profile-optin-checkbox'),
+    profileSaveBtn: document.getElementById('profile-save-btn'),
+    profileSaveStatus: document.getElementById('profile-save-status'),
+    profileInstallWrap: document.getElementById('profile-install-wrap'),
+    profileInstallBtn: document.getElementById('profile-install-btn'),
+
+    // Bottom Navigation
+    bottomNav: document.getElementById('bottom-nav'),
+    navTabHome: document.getElementById('nav-tab-home'),
+    navTabActivity: document.getElementById('nav-tab-activity'),
+    navTabProfile: document.getElementById('nav-tab-profile'),
+
+    // Voice Overlay
+    voiceOverlay: document.getElementById('voice-overlay'),
+    voiceStatePill: document.getElementById('voice-state-pill'),
+    voiceCloseBtn: document.getElementById('voice-close-btn'),
+    voiceLangBtns: document.querySelectorAll('.voice-lang-btn'),
+    voiceBars: document.querySelectorAll('#voice-waveform .voice-bar'),
+    voiceUserTranscript: document.getElementById('voice-user-transcript'),
+    voiceAssistantReply: document.getElementById('voice-assistant-reply'),
+    voiceErrorMsg: document.getElementById('voice-error-msg'),
+    voiceExtractedCard: document.getElementById('voice-extracted-card'),
+    voiceExtractedSummary: document.getElementById('voice-extracted-summary'),
+    voiceMuteBtn: document.getElementById('voice-mute-btn'),
+    voiceMuteLabel: document.getElementById('voice-mute-label'),
+    voicePrimaryMicBtn: document.getElementById('voice-primary-mic-btn'),
+    voicePrimaryMicLabel: document.getElementById('voice-primary-mic-label'),
+    voiceStopActionBtn: document.getElementById('voice-stop-action-btn'),
+    voiceRetryBtn: document.getElementById('voice-retry-btn'),
+    voiceSwitchTextBtn: document.getElementById('voice-switch-text-btn'),
+    voiceTextForm: document.getElementById('voice-text-form'),
+    voiceTextInput: document.getElementById('voice-text-input'),
+    voiceTextSendBtn: document.getElementById('voice-text-send-btn'),
+    voiceConfirmJourneyBtn: document.getElementById('voice-confirm-journey-btn'),
+
+    // AI Chat Drawer
+    aiChatDrawer: document.getElementById('ai-chat-drawer'),
+    aiDrawerUndoBtn: document.getElementById('ai-drawer-undo-btn'),
+    aiDrawerCloseBtn: document.getElementById('ai-drawer-close-btn'),
+    aiChatMessages: document.getElementById('ai-chat-messages'),
+    aiChatForm: document.getElementById('ai-chat-form'),
+    aiChatInput: document.getElementById('ai-chat-input'),
+    aiChatSendBtn: document.getElementById('ai-chat-send-btn'),
+
+    // Confirmation Dialog
+    confirmDialog: document.getElementById('confirm-dialog'),
+    confirmDialogTitle: document.getElementById('confirm-dialog-title'),
+    confirmDialogBody: document.getElementById('confirm-dialog-body'),
+    confirmDialogCancel: document.getElementById('confirm-dialog-cancel'),
+    confirmDialogAccept: document.getElementById('confirm-dialog-accept'),
+  };
+
+  // =========================================================
+  // NAVIGATION & SCREEN STATE
+  // =========================================================
+  let currentScreen = 'welcome';
+  let lastHomeJourneyScreen = 'home';
+  let activeLocationField = 'destination';
+  let mapPinModeActive = false;
+  let complaintManuallyEdited = false;
+  let aiSupplementalExplanation = '';
+  let pendingConfirmCallback = null;
+  let deferredInstallPrompt = null;
+
+  const BACK_TARGETS = Object.freeze({
+    locations: 'home',
+    'route-vehicle': 'locations',
+    'expected-fare': 'route-vehicle',
+    'verify-fare': 'expected-fare',
+    result: 'verify-fare',
+    complaint: 'result',
+  });
+
+  // Initialize Interactive Google Maps / Leaflet View
+  const mapView = createMapView(els.mapCanvas, {
+    onPinChange: async ({ type, lat, lng }) => {
+      const coordObj = { lat, lng };
+      showLocationStatus(
+        type === 'pickup' ? 'Resolving pinned pickup location...' : 'Resolving pinned destination...',
+      );
+
+      let resolvedLabel = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+      try {
+        const res = await fetch(
+          `/api/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data.label === 'string' && data.label.trim()) {
+            resolvedLabel = data.label.trim();
+          }
+        }
+      } catch {
+        // Keep clean rounded coordinate string if offline
+      }
+
+      if (type === 'pickup') {
+        els.pickupInput.value = resolvedLabel;
+        els.pickupClearBtn.hidden = !resolvedLabel;
+        journeyStore.updateJourney({
+          pickup: resolvedLabel,
+          pickupCoords: coordObj,
+        });
+      } else {
+        els.destinationInput.value = resolvedLabel;
+        els.destinationClearBtn.hidden = !resolvedLabel;
+        journeyStore.updateJourney({
+          destination: resolvedLabel,
+          destinationCoords: coordObj,
+        });
+      }
+
+      hideLocationStatus();
+      syncMapFromState({ fit: false });
+
+      if (currentScreen !== 'locations') {
+        const st = journeyStore.getState();
+        if (st.pickup && st.destination) {
+          await fetchRouteForCurrentLocations({ navigateOnSuccess: false });
+        }
+      }
     },
   });
 
-  function setLanguage(nextLang) {
-    currentLang = normalizeLanguage(nextLang);
-    try {
-      localStorage.setItem('metercheck-lang', currentLang);
-    } catch {}
-    els.langBtns.forEach((btn) => {
-      const active = btn.dataset.lang === currentLang;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-    applyTranslationsToDom(currentLang, document);
-    syncModeVisibility();
-    render();
-  }
-
-  function syncModeVisibility() {
-    const isCab = currentMode === 'cab';
-    els.modeAutoBtn?.classList.toggle('is-active', !isCab);
-    els.modeAutoBtn?.setAttribute('aria-pressed', String(!isCab));
-    els.modeCabBtn?.classList.toggle('is-active', isCab);
-    els.modeCabBtn?.setAttribute('aria-pressed', String(isCab));
-
-    if (els.cabFieldsGroup) els.cabFieldsGroup.hidden = !isCab;
-    if (els.autoBagsField) els.autoBagsField.hidden = isCab;
-    if (els.autoZoneFieldset) els.autoZoneFieldset.hidden = isCab;
-    if (els.autoMeterBox) els.autoMeterBox.hidden = isCab;
-    if (els.distanceReqStar) els.distanceReqStar.hidden = isCab;
-
-    if (els.slipModeLabel) {
-      els.slipModeLabel.textContent = isCab
-        ? t(currentLang, 'slip.cabVerdict', 'CAB VERDICT')
-        : t(currentLang, 'slip.meterVerdict', 'METER VERDICT');
-    }
-    if (els.figTariffLabel) {
-      els.figTariffLabel.textContent = isCab
-        ? t(currentLang, 'slip.bookedFare', 'Booked fare')
-        : t(currentLang, 'slip.tariffFare', 'Tariff fare');
-    }
-    if (els.figTariffSub) {
-      els.figTariffSub.textContent = isCab ? 'Upfront app receipt' : '1 Sep 2026 rate';
-    }
-  }
-
-  function setMode(nextMode) {
-    currentMode = nextMode === 'cab' ? 'cab' : 'auto';
-    if (currentMode === 'cab' && !els.cabUpfront.value.trim()) {
-      els.cabUpfront.value = '420';
-      if (els.asked.value.trim() === '170') {
-        els.asked.value = '520';
-      }
-    }
-    syncModeVisibility();
-    render();
-  }
-
-  els.langBtns.forEach((btn) => {
-    btn.addEventListener('click', () => setLanguage(btn.dataset.lang || 'en'));
-  });
-  els.modeAutoBtn?.addEventListener('click', () => setMode('auto'));
-  els.modeCabBtn?.addEventListener('click', () => setMode('cab'));
-
-  function setFieldError(inputEl, errorEl, message) {
-    if (!inputEl || !errorEl) return;
-    if (message) {
-      inputEl.setAttribute('aria-invalid', 'true');
-      errorEl.textContent = message;
-      errorEl.hidden = false;
-    } else {
-      inputEl.removeAttribute('aria-invalid');
-      errorEl.textContent = '';
-      errorEl.hidden = true;
-    }
-  }
-
-  function validateNumericField(inputEl, errorEl, { required, min, label }) {
-    if (!inputEl) return null;
-    const raw = inputEl.value.trim();
-    if (!raw) {
-      if (required) {
-        setFieldError(inputEl, errorEl, `Please enter ${label}.`);
-        return null;
-      }
-      setFieldError(inputEl, errorEl, '');
-      return null;
-    }
-    const num = Number(raw);
-    if (!Number.isFinite(num) || num < min || (min === 0 && raw.startsWith('-'))) {
-      setFieldError(
-        inputEl,
-        errorEl,
-        `${label} must be ${min === 0 ? '0 or greater' : 'greater than 0'}.`,
-      );
-      return null;
-    }
-    setFieldError(inputEl, errorEl, '');
-    return num;
-  }
-
-  function syncPresetButtons() {
-    const d = els.distance.value.trim();
-    const a = els.asked.value.trim();
-    const m = els.meter.value.trim();
-    const hour = els.datetime.value ? Number(els.datetime.value.split('T')[1]?.split(':')[0]) : -1;
-    const isNight = hour >= 0 && hour < 5;
-
-    const isDemo =
-      currentMode === 'auto' && d === '6.2' && a === '170' && m === '' && els.zoneUrban.checked && !isNight;
-    const isNightPreset =
-      currentMode === 'auto' && d === '6.2' && a === '155' && m === '' && els.zoneUrban.checked && isNight;
-    const isOldMeterPreset =
-      currentMode === 'auto' && d === '6.2' && a === '124' && m === '98' && els.zoneUrban.checked && !isNight;
-
-    els.presetDemoBtn.classList.toggle('is-active', isDemo);
-    els.presetNightBtn.classList.toggle('is-active', isNightPreset);
-    els.presetOldMeterBtn.classList.toggle('is-active', isOldMeterPreset);
-
-    if (currentMode === 'cab') {
-      els.exampleBannerDesc.textContent =
-        'Cab / Aggregator Dispute mode active — comparing driver demand against your booked app fare:';
-    } else if (isDemo) {
-      els.exampleBannerDesc.innerHTML =
-        'Pre-filled with a <strong>6.2 km</strong> ride where the driver asked <strong>₹170</strong> — edit any field or try a preset:';
-    } else if (isNightPreset) {
-      els.exampleBannerDesc.innerHTML =
-        'Preset loaded: <strong>6.2 km</strong> urban night ride (<strong>+25%</strong>, tariff <strong>₹155</strong>).';
-    } else if (isOldMeterPreset) {
-      els.exampleBannerDesc.innerHTML =
-        'Preset loaded: <strong>6.2 km</strong> ride with an unrecalibrated meter showing <strong>₹98</strong>.';
-    } else {
-      els.exampleBannerDesc.textContent = 'Showing your custom trip calculation — or load a preset:';
-    }
-  }
-
-  function updateGauge(evaluation) {
-    const scaleMax = Math.max(evaluation.aboveMax * 1.28, evaluation.asked * 1.08, 1);
-    const greenPct = Math.min(82, Math.max(20, (evaluation.withinMax / scaleMax) * 100));
-    const amberEndPct = Math.min(92, Math.max(greenPct + 6, (evaluation.aboveMax / scaleMax) * 100));
-    const amberPct = Math.max(4, amberEndPct - greenPct);
-    const redPct = Math.max(8, 100 - greenPct - amberPct);
-    const pinPct = Math.min(96, Math.max(4, (evaluation.asked / scaleMax) * 100));
-
-    els.gaugeGreen.style.width = `${greenPct.toFixed(1)}%`;
-    els.gaugeAmber.style.width = `${amberPct.toFixed(1)}%`;
-    els.gaugeRed.style.width = `${redPct.toFixed(1)}%`;
-    els.gaugePin.style.left = `${pinPct.toFixed(1)}%`;
-    els.gaugePinLabel.textContent = `₹${evaluation.asked}`;
-    els.gaugeTickFair.textContent = `Fair ₹${evaluation.fairLimit}`;
-    els.gaugeTickAmber.textContent = `Max ₹${evaluation.aboveMax}`;
-  }
-
-  function whatsappEditedUrl(base, text) {
-    return `${base}${encodeURIComponent(text)}`;
-  }
-
-  function renderOnGroundInsights(evaluation) {
-    if (!els.onGroundInsights) return;
-    if (currentMode !== 'auto') {
-      els.onGroundInsights.innerHTML = '';
-      els.onGroundInsights.hidden = true;
-      return;
-    }
-
-    try {
-      const ground = analyzeOnGroundContext(
-        {
-          evaluation,
-          routeBand: latestRouteBand,
-          vehicleNumber: els.vehicle.value.trim(),
-        },
-        tariffConfig,
-      );
-
-      if (!ground.actionableInsights || ground.actionableInsights.length === 0) {
-        els.onGroundInsights.innerHTML = '';
-        els.onGroundInsights.hidden = true;
-        return;
-      }
-
-      els.onGroundInsights.innerHTML = '';
-      for (const item of ground.actionableInsights) {
-        const div = document.createElement('div');
-        div.className = `on-ground-item severity-${item.severity || 'info'}`;
-        const localizedMsg = item.message?.[currentLang] || item.text;
-        div.textContent = localizedMsg;
-        els.onGroundInsights.appendChild(div);
-      }
-      els.onGroundInsights.hidden = false;
-    } catch {
-      els.onGroundInsights.hidden = true;
-    }
-  }
-
-  function render() {
-    syncPresetButtons();
-
-    const dRaw = els.distance.value.trim();
-    const aRaw = els.asked.value.trim();
-    const mRaw = els.meter.value.trim();
-    const cabRaw = els.cabUpfront?.value.trim() || '';
-
-    const dNum = dRaw ? Number(dRaw) : NaN;
-    const aNum = aRaw ? Number(aRaw) : NaN;
-    const mNum = mRaw ? Number(mRaw) : null;
-    const cabNum = cabRaw ? Number(cabRaw) : NaN;
-
-    const validDistance = Number.isFinite(dNum) && dNum > 0;
-    const validAsked = Number.isFinite(aNum) && aNum >= 0;
-    const validDateTime = Boolean(els.datetime.value);
-    const validCabUpfront = Number.isFinite(cabNum) && cabNum > 0;
-
-    const statusLabels = METER_STATUS_LABELS[currentLang] || METER_STATUS_LABELS.en;
-    const verdictLabels = VERDICT_STATUS_I18N[currentLang] || VERDICT_STATUS_I18N.en;
-
-    if (currentMode === 'cab') {
-      if (!validCabUpfront || !validAsked) {
-        els.verdictBanner.className = 'verdict-banner verdict-amber';
-        els.verdictIcon.innerHTML = VERDICT_ICONS.amber;
-        els.verdictStatus.textContent = 'ENTER CAB DETAILS';
-        els.verdictSummary.textContent =
-          'Enter your upfront booked app fare and the amount demanded by the driver.';
-        els.figTariff.textContent = validCabUpfront ? `₹${cabNum}` : '—';
-        els.figFair.textContent = '—';
-        els.figAsked.textContent = validAsked ? `₹${aNum}` : '—';
-        els.figAskedDiff.textContent = 'Waiting for booked fare';
-        els.fareGauge.hidden = true;
-        els.fareBreakdown.innerHTML = '';
-        if (els.onGroundInsights) els.onGroundInsights.hidden = true;
-        return;
-      }
-
-      els.fareGauge.hidden = false;
-      const cabEval = evaluateCabModeClient({
-        distanceKm: validDistance ? dNum : null,
-        upfrontAppFare: cabNum,
-        asked: aNum,
-        acSurchargeDemanded: Boolean(els.cabAcCheckbox?.checked),
-        offAppDemand: Boolean(els.cabOffappCheckbox?.checked),
+  function syncMapFromState({ fit = false } = {}) {
+    const st = journeyStore.getState();
+    if (st.encodedPolyline) {
+      mapView.setRoute({
+        encodedPolyline: st.encodedPolyline,
+        pickupCoords: st.pickupCoords,
+        destinationCoords: st.destinationCoords,
+        pickupLabel: st.pickup,
+        destinationLabel: st.destination,
+        fit,
       });
-
-      els.zoneNightBadge.textContent = 'Consumer & Aggregator Check';
-      els.verdictBanner.className = `verdict-banner verdict-${cabEval.verdictTone}`;
-      els.verdictIcon.innerHTML = VERDICT_ICONS[cabEval.verdictTone];
-      els.verdictStatus.textContent =
-        verdictLabels[cabEval.verdictCode] || cabEval.verdictLabel.toUpperCase();
-
-      if (cabEval.flags.includes('unauthorized_ac_surcharge')) {
-        els.verdictSummary.textContent =
-          'Unauthorized extra AC charge flagged — AC is included in standard AC cab bookings.';
-      } else if (cabEval.flags.includes('off_app_coercion')) {
-        els.verdictSummary.textContent =
-          'Off-platform payment coercion flagged — voids trip safety tracking & receipt.';
-      } else if (cabEval.verdictCode === 'overcharge') {
-        els.verdictSummary.textContent = `₹${cabEval.overFairLimit} above +10% booked fare variance`;
-      } else if (cabEval.verdictCode === 'minor_variance') {
-        els.verdictSummary.textContent = 'Within +10% variance (verify receipted tolls/parking)';
-      } else {
-        els.verdictSummary.textContent = 'Matches upfront booked app fare';
-      }
-
-      els.figTariff.textContent = `₹${cabEval.tariffFare}`;
-      els.figFair.textContent = `₹${cabEval.fairLimit}`;
-      els.figAsked.textContent = `₹${cabEval.asked}`;
-      els.figAskedDiff.textContent =
-        cabEval.overTariff > 0
-          ? `+₹${cabEval.overTariff} vs booked`
-          : cabEval.overTariff < 0
-            ? `₹${Math.abs(cabEval.overTariff)} below booked`
-            : 'Exact booked fare';
-
-      updateGauge(cabEval);
-      if (els.slipFootnote) {
-        els.slipFootnote.textContent =
-          '* Cab check compares demanded fare against your upfront app booking (+10% toll/detour variance), not auto RTO meter law.';
-      }
-
-      const cabRows = [
-        ['Upfront booked fare', `₹${cabEval.tariffFare}`],
-        ['Fair limit (+10% variance)', `₹${cabEval.fairLimit}`],
-        ['Extra AC demand', els.cabAcCheckbox?.checked ? 'Flagged (Unauthorized)' : 'No'],
-        ['Off-app cash coercion', els.cabOffappCheckbox?.checked ? 'Flagged (Risk)' : 'No'],
-        ['Amount demanded', `₹${cabEval.asked}`],
-      ];
-      els.fareBreakdown.innerHTML = cabRows
-        .map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`)
-        .join('');
-
-      if (els.onGroundInsights) els.onGroundInsights.hidden = true;
-      els.meterCheckCard.className = 'meter-check-card status-not_provided';
-      els.meterStatusBadge.textContent = statusLabels.not_applicable;
-      els.meterCheckStatus.textContent = cabEval.meter.message;
-      els.meterFlagsList.hidden = true;
-      els.jumpComplaintBtn.hidden = cabEval.verdictCode === 'within_booking';
-
-      const { message } = buildMultilingualComplaint(
-        {
-          evaluation: cabEval,
-          mode: 'cab',
-          language: currentLang,
-          vehicleNumber: els.vehicle.value,
-          route: els.route.value,
-          rideDateTime: els.datetime.value,
-          passengerName: els.name.value,
-          passengerMobile: els.mobile.value,
-        },
-        tariffConfig,
-      );
-
-      if (!complaintEditedManually) {
-        els.complaintText.value = message;
-      }
-      const whatsappBase = `https://wa.me/${tariffConfig.rto?.whatsappNumber || '918275330101'}?text=`;
-      els.whatsappLink.href = whatsappEditedUrl(whatsappBase, els.complaintText.value || message);
-      return;
-    }
-
-    // AUTO-RICKSHAW MODE (Official 1 Sep 2026 Pune & PCMC RTO Tariff)
-    if (!validDistance || !validAsked || !validDateTime) {
-      els.verdictBanner.className = 'verdict-banner verdict-amber';
-      els.verdictIcon.innerHTML = VERDICT_ICONS.amber;
-      els.verdictStatus.textContent = 'ENTER RIDE DETAILS';
-      els.verdictSummary.textContent =
-        'Provide route distance, amount asked, and ride time to calculate.';
-      els.figTariff.textContent = '—';
-      els.figFair.textContent = '—';
-      els.figAsked.textContent = validAsked ? `₹${aNum}` : '—';
-      els.figAskedDiff.textContent = 'Waiting for ride inputs';
-      els.fareGauge.hidden = true;
-      els.fareBreakdown.innerHTML = '';
-      if (els.onGroundInsights) els.onGroundInsights.hidden = true;
-      els.meterCheckCard.className = 'meter-check-card status-not_provided';
-      els.meterStatusBadge.textContent = statusLabels.not_provided;
-      els.meterCheckStatus.textContent = 'Enter ride details to evaluate meter calibration.';
-      els.meterFlagsList.hidden = true;
-      return;
-    }
-
-    els.fareGauge.hidden = false;
-
-    const zone = els.zoneRural.checked ? 'rural' : 'urban';
-    const bags = Math.max(0, Math.floor(Number(els.bags.value || 0)) || 0);
-    const meter = mRaw && Number.isFinite(mNum) && mNum >= 0 ? mNum : null;
-
-    const evaluation = evaluateRide(
-      {
-        distanceKm: dNum,
-        asked: aNum,
-        rideDateTime: els.datetime.value,
-        zone,
-        bags,
-        meter,
-      },
-      tariffConfig,
-    );
-
-    const nightPct = Math.round((evaluation.nightFactor - 1) * 100);
-    const zoneShort = zone === 'rural' ? 'Outside municipal limits' : 'Inside city limits';
-    els.zoneNightBadge.textContent =
-      nightPct > 0 ? `Night +${nightPct}% • ${zoneShort}` : `Day rate • ${zoneShort}`;
-
-    els.verdictBanner.className = `verdict-banner verdict-${evaluation.verdictTone}`;
-    els.verdictIcon.innerHTML = VERDICT_ICONS[evaluation.verdictTone];
-    els.verdictStatus.textContent =
-      verdictLabels[evaluation.verdictCode] || evaluation.verdictLabel.toUpperCase();
-
-    if (evaluation.verdictCode === 'within_tariff') {
-      els.verdictSummary.textContent =
-        evaluation.overTariff > 0
-          ? `Within the ₹${evaluation.fairLimit} fair route limit (+₹2 tolerance)`
-          : 'Matches the official 1 Sep 2026 Pune RTO tariff';
-    } else if (evaluation.verdictCode === 'above_tariff') {
-      els.verdictSummary.textContent = `₹${evaluation.overFairLimit} above the fair limit (within +15% band)`;
     } else {
-      els.verdictSummary.textContent = `Overcharge by ₹${evaluation.overFairLimit} above the fair limit`;
+      mapView.setPins({
+        pickupCoords: st.pickupCoords,
+        destinationCoords: st.destinationCoords,
+        pickupLabel: st.pickup,
+        destinationLabel: st.destination,
+        fit,
+      });
     }
-
-    els.figTariff.textContent = `₹${evaluation.tariffFare}`;
-    els.figFair.textContent = `₹${evaluation.fairLimit}`;
-    els.figAsked.textContent = `₹${evaluation.asked}`;
-    els.figAskedDiff.textContent =
-      evaluation.overTariff > 0
-        ? `+₹${evaluation.overTariff} vs tariff`
-        : evaluation.overTariff < 0
-          ? `₹${Math.abs(evaluation.overTariff)} below tariff`
-          : 'Exact tariff';
-
-    updateGauge(evaluation);
-    if (els.slipFootnote) {
-      const fairKmText = evaluation.fairDistanceKm.toFixed(2).replace(/\.?0+$/, '');
-      els.slipFootnote.innerHTML = `* +10% margin (<span id="fair-km-inline" class="tabular">${fairKmText}</span> km) is a rule of thumb, not law.`;
-    }
-
-    const extraKm = Math.max(0, evaluation.distanceKm - tariffConfig.baseFare.firstKm);
-    const breakdownRows = [
-      ['First 1.5 km', `₹${tariffConfig.baseFare.minimumRupees}`],
-      [
-        `Extra ${extraKm.toFixed(2).replace(/\.?0+$/, '')} km × ₹${tariffConfig.baseFare.extraPerKmRupees}`,
-        `₹${(extraKm * tariffConfig.baseFare.extraPerKmRupees).toFixed(2).replace(/\.00$/, '')}`,
-      ],
-      ['Night factor', `×${evaluation.nightFactor.toFixed(2)}`],
-      [
-        `Large bags (${evaluation.bags} × ₹${tariffConfig.luggage.perPieceRupees})`,
-        `₹${evaluation.bags * tariffConfig.luggage.perPieceRupees}`,
-      ],
-      ['Official tariff total', `₹${evaluation.tariffFare}`],
-    ];
-
-    els.fareBreakdown.innerHTML = breakdownRows
-      .map(([dt, dd]) => `<dt>${dt}</dt><dd>${dd}</dd>`)
-      .join('');
-
-    renderOnGroundInsights(evaluation);
-
-    els.meterCheckCard.className = `meter-check-card status-${evaluation.meter.status}`;
-    els.meterStatusBadge.textContent = statusLabels[evaluation.meter.status] || 'Checked';
-    els.meterCheckStatus.textContent = evaluation.meter.message;
-
-    if (evaluation.meter.flags.length > 0) {
-      els.meterFlagsList.innerHTML = evaluation.meter.flags
-        .map((flag) => `<li><strong>${flag.label}:</strong> ${flag.detail}</li>`)
-        .join('');
-      els.meterFlagsList.hidden = false;
-    } else {
-      els.meterFlagsList.innerHTML = '';
-      els.meterFlagsList.hidden = true;
-    }
-
-    els.jumpComplaintBtn.hidden = evaluation.verdictCode === 'within_tariff';
-
-    const { message } =
-      currentLang === 'en'
-        ? buildComplaint(
-            {
-              evaluation,
-              vehicleNumber: els.vehicle.value,
-              route: els.route.value,
-              rideDateTime: els.datetime.value,
-              passengerName: els.name.value,
-              passengerMobile: els.mobile.value,
-            },
-            tariffConfig,
-          )
-        : buildMultilingualComplaint(
-            {
-              evaluation,
-              mode: 'auto',
-              language: currentLang,
-              vehicleNumber: els.vehicle.value,
-              route: els.route.value,
-              rideDateTime: els.datetime.value,
-              passengerName: els.name.value,
-              passengerMobile: els.mobile.value,
-            },
-            tariffConfig,
-          );
-
-    if (!complaintEditedManually) {
-      els.complaintText.value = message;
-    }
-    const whatsappBase = `https://wa.me/${tariffConfig.rto?.whatsappNumber || '918275330101'}?text=`;
-    els.whatsappLink.href = whatsappEditedUrl(whatsappBase, els.complaintText.value || message);
   }
 
-  function applyPreset({ distance, asked, hour, minute, zone, bags, meter, route = '' }) {
-    currentMode = 'auto';
-    syncModeVisibility();
-    els.distance.value = distance;
-    els.asked.value = asked;
-    els.datetime.value = getTodayAtTimeLocal(hour, minute);
-    if (zone === 'rural') {
-      els.zoneRural.checked = true;
-    } else {
-      els.zoneUrban.checked = true;
-    }
-    els.bags.value = String(bags);
-    els.meter.value = meter;
-    els.route.value = route;
-    setFieldError(els.distance, els.distanceError, '');
-    setFieldError(els.asked, els.askedError, '');
-    setFieldError(els.meter, els.meterError, '');
-    complaintEditedManually = false;
-    els.resetComplaintBtn.hidden = true;
-    render();
+  function updateMobileMapVisibility() {
+    const showOnMobile =
+      currentScreen === 'route-vehicle' ||
+      currentScreen === 'expected-fare' ||
+      (currentScreen === 'locations' && mapPinModeActive);
+    els.appShell.dataset.mapMobile = showOnMobile ? 'visible' : 'hidden';
+    els.mapPinBanner.hidden = !(currentScreen === 'locations' && mapPinModeActive);
+    setTimeout(() => mapView.resize(), 60);
   }
 
-  // Collect structured form context for /api/agent/assist and /api/agent/voice-session
-  function collectFormContext() {
-    const dVal = Number(els.distance.value.trim());
-    const aVal = Number(els.asked.value.trim());
-    const mVal = els.meter.value.trim() ? Number(els.meter.value.trim()) : null;
-    const cabVal = els.cabUpfront?.value.trim() ? Number(els.cabUpfront.value.trim()) : null;
+  function navigateTo(screenName) {
+    if (!els.screens[screenName]) return;
+    currentScreen = screenName;
+    els.appShell.dataset.activeScreen = screenName;
 
-    return {
-      origin: els.pickup.value.trim(),
-      destination: els.drop.value.trim(),
-      distanceKm: Number.isFinite(dVal) && dVal > 0 ? dVal : null,
-      asked: Number.isFinite(aVal) && aVal >= 0 ? aVal : null,
-      meter: mVal !== null && Number.isFinite(mVal) && mVal >= 0 ? mVal : null,
-      upfrontAppFare: cabVal !== null && Number.isFinite(cabVal) && cabVal > 0 ? cabVal : null,
-      acSurchargeDemanded: Boolean(els.cabAcCheckbox?.checked),
-      offAppDemand: Boolean(els.cabOffappCheckbox?.checked),
-      rideDateTime: els.datetime.value || formatDateTimeLocal(new Date()),
-      zone: els.zoneRural.checked ? 'rural' : 'urban',
-      bags: Math.max(0, Math.floor(Number(els.bags.value || 0)) || 0),
-      vehicleNumber: els.vehicle.value.trim(),
-    };
-  }
-
-  // Apply AI / Voice investigation result into form inputs, findings card, and complaint
-  function applyAgentAssistResult(result) {
-    if (!result || typeof result !== 'object') return;
-
-    if (result.mode === 'cab' || result.mode === 'auto') {
-      currentMode = result.mode;
-      syncModeVisibility();
-    }
-
-    const ext = result.extractedParams || {};
-    if (ext.origin) els.pickup.value = ext.origin;
-    if (ext.destination) els.drop.value = ext.destination;
-    if (ext.origin && ext.destination) {
-      els.route.value = `${ext.origin} → ${ext.destination}`;
-    }
-    if (typeof ext.distanceKm === 'number' && Number.isFinite(ext.distanceKm) && ext.distanceKm > 0) {
-      els.distance.value = String(ext.distanceKm);
-      setFieldError(els.distance, els.distanceError, '');
-    }
-    if (typeof ext.asked === 'number' && Number.isFinite(ext.asked) && ext.asked >= 0) {
-      els.asked.value = String(ext.asked);
-      setFieldError(els.asked, els.askedError, '');
-    }
-    if (typeof ext.meter === 'number' && Number.isFinite(ext.meter) && ext.meter >= 0) {
-      els.meter.value = String(ext.meter);
-      setFieldError(els.meter, els.meterError, '');
-    }
     if (
-      els.cabUpfront &&
-      typeof ext.upfrontAppFare === 'number' &&
-      Number.isFinite(ext.upfrontAppFare) &&
-      ext.upfrontAppFare > 0
+      ['home', 'locations', 'route-vehicle', 'expected-fare', 'verify-fare', 'result', 'complaint'].includes(
+        screenName,
+      )
     ) {
-      els.cabUpfront.value = String(ext.upfrontAppFare);
-      setFieldError(els.cabUpfront, els.cabUpfrontError, '');
-    }
-    if (els.cabAcCheckbox && typeof ext.acSurchargeDemanded === 'boolean') {
-      els.cabAcCheckbox.checked = ext.acSurchargeDemanded;
-    }
-    if (els.cabOffappCheckbox && typeof ext.offAppDemand === 'boolean') {
-      els.cabOffappCheckbox.checked = ext.offAppDemand;
-    }
-    if (ext.zone === 'rural') els.zoneRural.checked = true;
-    else if (ext.zone === 'urban') els.zoneUrban.checked = true;
-    if (typeof ext.bags === 'number' && Number.isFinite(ext.bags)) {
-      els.bags.value = String(Math.max(0, Math.floor(ext.bags)));
-    }
-    if (typeof ext.rideDateTime === 'string' && ext.rideDateTime.includes('T')) {
-      els.datetime.value = ext.rideDateTime.slice(0, 16);
-    }
-    if (typeof ext.vehicleNumber === 'string' && ext.vehicleNumber.trim()) {
-      els.vehicle.value = ext.vehicleNumber.trim();
+      lastHomeJourneyScreen = screenName;
     }
 
-    render();
-
-    if (result.complaintDraft?.message && !complaintEditedManually) {
-      els.complaintText.value = result.complaintDraft.message;
-      if (result.complaintDraft.whatsappUrl) {
-        els.whatsappLink.href = result.complaintDraft.whatsappUrl;
-      }
+    for (const [key, sectionEl] of Object.entries(els.screens)) {
+      if (sectionEl) sectionEl.hidden = key !== screenName;
     }
 
-    // Render AI Investigation Findings Box safely via textContent
-    if (els.agentFindingsCard) {
-      els.agentFindingsCard.hidden = false;
-      els.agentSummaryText.textContent = result.summary || '';
+    const isWelcome = screenName === 'welcome';
+    els.topbar.hidden = isWelcome;
+    els.bottomNav.hidden = isWelcome;
 
-      const disc = result.discrepancy || {};
-      els.agentClassificationBadge.textContent = String(
-        disc.classification || result.evaluation?.verdictCode || 'checked',
-      ).replace(/_/g, ' ');
+    const hasBack = Object.prototype.hasOwnProperty.call(BACK_TARGETS, screenName);
+    els.topbarBackBtn.hidden = !hasBack;
 
-      const conf = ['high', 'medium', 'low'].includes(disc.confidence) ? disc.confidence : 'high';
-      els.agentConfidencePill.className = `confidence-pill confidence-${conf}`;
-      els.agentConfidencePill.textContent = `${conf} confidence`;
+    // Sync Bottom Navigation active state
+    const activeTab =
+      screenName === 'activity' ? 'activity' : screenName === 'profile' ? 'profile' : 'home';
+    [
+      [els.navTabHome, 'home'],
+      [els.navTabActivity, 'activity'],
+      [els.navTabProfile, 'profile'],
+    ].forEach(([btn, tabKey]) => {
+      if (!btn) return;
+      const isCurrent = tabKey === activeTab;
+      btn.classList.toggle('is-active', isCurrent);
+      if (isCurrent) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
 
-      if (disc.uncertaintyNote) {
-        els.agentUncertaintyNote.textContent = disc.uncertaintyNote;
-        els.agentUncertaintyNote.hidden = false;
-      } else {
-        els.agentUncertaintyNote.hidden = true;
-      }
-
-      if (Array.isArray(result.citations) && result.citations.length > 0) {
-        els.agentCitationsList.innerHTML = '';
-        for (const cite of result.citations) {
-          const card = document.createElement('div');
-          card.className = 'citation-card';
-          const title = document.createElement('span');
-          title.className = 'citation-title';
-          title.textContent = cite.title || 'Official Rule';
-          const detail = document.createElement('span');
-          detail.className = 'citation-detail';
-          detail.textContent = cite.detail || '';
-          card.append(title, detail);
-          els.agentCitationsList.appendChild(card);
-        }
-        els.agentCitationsWrap.hidden = false;
-      } else {
-        els.agentCitationsWrap.hidden = true;
-      }
-
-      if (Array.isArray(result.recommendedActions) && result.recommendedActions.length > 0) {
-        els.agentActionsList.innerHTML = '';
-        for (const actionText of result.recommendedActions) {
-          const li = document.createElement('li');
-          li.textContent = actionText;
-          els.agentActionsList.appendChild(li);
-        }
-        els.agentActionsWrap.hidden = false;
-      } else {
-        els.agentActionsWrap.hidden = true;
-      }
+    if (screenName !== 'locations' && mapPinModeActive) {
+      setPinOnMapActive(false);
     }
+
+    updateMobileMapVisibility();
+    renderActiveScreen();
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
-  async function runAgentInvestigation(overrideQuery) {
-    const query = (overrideQuery ?? els.agentQueryInput?.value ?? '').trim();
-    const context = collectFormContext();
-
-    const missingStructuredInputs =
-      currentMode === 'cab'
-        ? !context.upfrontAppFare || context.asked === null
-        : !context.distanceKm || context.asked === null;
-
-    if (!query && missingStructuredInputs) {
-      els.agentErrorBanner.textContent =
-        currentMode === 'cab'
-          ? 'Type or speak your cab dispute above, or enter booked app fare & amount asked below.'
-          : 'Type or speak your fare question above, or enter distance & amount asked below.';
-      els.agentErrorBanner.hidden = false;
-      return;
+  // =========================================================
+  // STORAGE & SESSION API HELPERS (`/api/storage`)
+  // =========================================================
+  function storageHeaders() {
+    const headers = { 'Content-Type': 'application/json' };
+    if (profile.sessionToken) {
+      headers.Authorization = `Bearer ${profile.sessionToken}`;
+      headers['X-MeterCheck-Session'] = profile.sessionToken;
     }
+    return headers;
+  }
 
-    els.agentErrorBanner.hidden = true;
-    els.agentSubmitBtn.disabled = true;
-    const origLabel = els.agentSubmitLabel.textContent;
-    els.agentSubmitLabel.textContent = t(currentLang, 'voiceProcessing', 'Checking rules…');
-
+  async function initRemoteSession({ forceReinit = false } = {}) {
+    if (profile.uid && profile.sessionToken && !forceReinit) return true;
     try {
-      const response = await fetch('/api/agent/assist', {
+      const res = await fetch('/api/storage', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          query: query || undefined,
-          language: currentLang,
-          mode: currentMode,
-          context,
+          action: 'session:init',
+          displayName: profile.displayName,
+          preferredLanguage: profile.preferredLanguage,
+          isGuest: !profile.displayName,
+          historyOptIn: profile.historyOptIn,
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        els.agentErrorBanner.textContent =
-          data.error || 'Could not run AI fare investigation. Instant tariff calculator remains active below.';
-        els.agentErrorBanner.hidden = false;
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.uid && data.sessionToken) {
+        profile.uid = data.uid;
+        profile.sessionToken = data.sessionToken;
+        if (data.profile) {
+          profile.historyOptIn = Boolean(data.profile.historyOptIn ?? profile.historyOptIn);
+        }
+        persistLocalProfile();
+        return true;
+      }
+    } catch {
+      // Non-blocking offline/local fallback
+    }
+    return false;
+  }
+
+  async function callStorageProtected(requestFn) {
+    await initRemoteSession();
+    if (!profile.uid || !profile.sessionToken) return null;
+    try {
+      let res = await requestFn();
+      if (res.status === 401 || res.status === 403) {
+        const refreshed = await initRemoteSession({ forceReinit: true });
+        if (refreshed) {
+          res = await requestFn();
+        }
+      }
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async function syncFromRemoteStorage() {
+    if (!profile.onboarded) return;
+    const data = await callStorageProtected(() =>
+      fetch(`/api/storage?uid=${encodeURIComponent(profile.uid)}`, {
+        method: 'GET',
+        headers: storageHeaders(),
+      }),
+    );
+    if (!data) return;
+    if (Array.isArray(data.journeys) && data.journeys.length > 0) {
+      savedJourneys = data.journeys;
+      writeJsonStorage(STORAGE_KEYS.journeys, savedJourneys);
+    }
+    if (Array.isArray(data.complaints) && data.complaints.length > 0) {
+      savedComplaints = data.complaints;
+      writeJsonStorage(STORAGE_KEYS.complaints, savedComplaints);
+    }
+    if (data.profile && typeof data.profile.displayName === 'string' && data.profile.displayName) {
+      profile.displayName = data.profile.displayName;
+      persistLocalProfile();
+    }
+    renderActiveScreen();
+  }
+
+  async function pushProfileUpdate() {
+    persistLocalProfile();
+    await callStorageProtected(() =>
+      fetch('/api/storage', {
+        method: 'POST',
+        headers: storageHeaders(),
+        body: JSON.stringify({
+          action: 'profile:update',
+          uid: profile.uid,
+          displayName: profile.displayName,
+          preferredLanguage: profile.preferredLanguage,
+          historyOptIn: profile.historyOptIn,
+          isGuest: !profile.displayName,
+        }),
+      }),
+    );
+  }
+
+  // =========================================================
+  // LANGUAGE & INTERNATIONALIZATION
+  // =========================================================
+  function setPreferredLanguage(nextLang, { persist = true } = {}) {
+    const normalized = normalizeLanguage(nextLang);
+    profile.preferredLanguage = normalized;
+    journeyStore.updateJourney({ preferredLanguage: normalized });
+
+    // Header pills
+    [
+      [els.langBtnEn, 'en'],
+      [els.langBtnHi, 'hi'],
+      [els.langBtnMr, 'mr'],
+    ].forEach(([btn, code]) => {
+      if (!btn) return;
+      const active = code === normalized;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    // Onboarding, Profile & Voice Overlay language selectors
+    const syncGroup = (nodeList) => {
+      nodeList.forEach((btn) => {
+        const active = btn.dataset.lang === normalized;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    };
+    syncGroup(els.onboardingLangBtns);
+    syncGroup(els.profileLangBtns);
+    syncGroup(els.voiceLangBtns);
+    syncGroup(els.splashLangBtns);
+
+    applyTranslations(normalized, document);
+    complaintManuallyEdited = false;
+    renderActiveScreen();
+
+    if (persist && profile.onboarded) {
+      pushProfileUpdate();
+    }
+  }
+
+  // =========================================================
+  // CLEAN CONFIRMATION MODAL
+  // =========================================================
+  function openConfirmDialog({ title, body, acceptLabel = 'Confirm', onAccept }) {
+    els.confirmDialogTitle.textContent = title;
+    els.confirmDialogBody.textContent = body;
+    els.confirmDialogAccept.textContent = acceptLabel;
+    pendingConfirmCallback = onAccept;
+    els.confirmDialog.hidden = false;
+    els.confirmDialogAccept.focus();
+  }
+
+  function closeConfirmDialog() {
+    els.confirmDialog.hidden = true;
+    pendingConfirmCallback = null;
+  }
+
+  els.confirmDialogCancel?.addEventListener('click', closeConfirmDialog);
+  els.confirmDialogAccept?.addEventListener('click', async () => {
+    const fn = pendingConfirmCallback;
+    closeConfirmDialog();
+    if (typeof fn === 'function') {
+      await fn();
+    }
+  });
+
+  // =========================================================
+  // SCREEN RENDERERS (SCREENS 1 TO 8 + ACTIVITY + PROFILE)
+  // =========================================================
+  function hasActiveUserJourney(st = journeyStore.getState()) {
+    return Boolean(
+      st.pickup ||
+        st.destination ||
+        st.distanceKm !== null ||
+        st.amountDemanded !== null ||
+        st.meterReading !== null ||
+        st.upfrontAppFare !== null,
+    );
+  }
+
+  function renderHomeScreen() {
+    const lang = profile.preferredLanguage;
+    const st = journeyStore.getState();
+
+    els.homeGreeting.textContent = computeTimeGreeting(lang, profile.displayName);
+
+    if (st.pickup && st.destination) {
+      els.homeResumeCard.hidden = false;
+      els.homeResumeRoute.textContent = `${st.pickup} to ${st.destination}`;
+    } else {
+      els.homeResumeCard.hidden = true;
+    }
+
+    if (savedJourneys.length > 0) {
+      els.homeRecentSection.hidden = false;
+      els.homeRecentList.innerHTML = '';
+      savedJourneys.slice(0, 3).forEach((item) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'place-item-btn';
+
+        const copy = document.createElement('span');
+        copy.className = 'place-item-copy';
+
+        const title = document.createElement('span');
+        title.className = 'place-item-title';
+        title.textContent = String(item.routeSummary || 'Pune journey').replace('->', 'to');
+
+        const sub = document.createElement('span');
+        sub.className = 'place-item-sub tabular';
+        const farePart = item.expectedFare ? `Expected ₹${item.expectedFare}` : '';
+        const distPart = item.distanceKm ? `${item.distanceKm} km` : '';
+        sub.textContent = [distPart, farePart, item.journeyDate || ''].filter(Boolean).join(' · ');
+
+        copy.append(title, sub);
+        btn.appendChild(copy);
+        btn.addEventListener('click', () => loadSavedJourneyIntoFlow(item));
+        li.appendChild(btn);
+        els.homeRecentList.appendChild(li);
+      });
+    } else {
+      els.homeRecentSection.hidden = true;
+    }
+  }
+
+  function renderLocationsScreen() {
+    const st = journeyStore.getState();
+    if (document.activeElement !== els.pickupInput) {
+      els.pickupInput.value = st.pickup || '';
+    }
+    if (document.activeElement !== els.destinationInput) {
+      els.destinationInput.value = st.destination || '';
+    }
+    els.pickupClearBtn.hidden = !els.pickupInput.value.trim();
+    els.destinationClearBtn.hidden = !els.destinationInput.value.trim();
+    renderPlaceSuggestionsList(
+      activeLocationField === 'pickup' ? els.pickupInput.value : els.destinationInput.value,
+    );
+  }
+
+  function renderRouteVehicleScreen() {
+    const st = journeyStore.getState();
+    const lang = profile.preferredLanguage;
+
+    els.rvRouteSummary.textContent =
+      st.pickup && st.destination
+        ? `${st.pickup} to ${st.destination}`
+        : st.destination || st.pickup || t(lang, 'locations.heading', 'Selected route');
+
+    els.rvDistanceVal.textContent =
+      st.distanceKm !== null ? `${st.distanceKm} km` : 'Distance pending';
+    els.rvDurationVal.textContent = st.durationText
+      ? st.durationText
+      : st.durationMinutes !== null
+        ? `${Math.round(st.durationMinutes)} min`
+        : '—';
+
+    if (st.routeBand && st.routeBand.alternativeCount > 1) {
+      els.rvRouteBandNote.hidden = false;
+      els.rvRouteBandNote.textContent = `Valid routes span ${st.routeBand.minDistanceKm}–${st.routeBand.maxDistanceKm} km`;
+    } else {
+      els.rvRouteBandNote.hidden = true;
+    }
+
+    // Show manual road distance input ONLY if route API could not resolve distance offline
+    els.rvManualDistanceWrap.hidden = st.distanceKm !== null && st.distanceKm > 0;
+    if (!els.rvManualDistanceWrap.hidden && document.activeElement !== els.rvManualDistanceInput) {
+      els.rvManualDistanceInput.value = st.distanceKm ? String(st.distanceKm) : '';
+    }
+
+    const isCab = st.vehicleCategory === 'cab';
+    els.vehicleCardAuto.classList.toggle('is-selected', !isCab);
+    els.vehicleCardAuto.setAttribute('aria-checked', String(!isCab));
+    els.vehicleCardCab.classList.toggle('is-selected', isCab);
+    els.vehicleCardCab.setAttribute('aria-checked', String(isCab));
+
+    syncMapFromState({ fit: true });
+  }
+
+  function getExpectedFareSnapshot(st = journeyStore.getState()) {
+    if (st.expectedFareResult) return st.expectedFareResult;
+    if (typeof JourneyModule.calculateExpectedFareForJourney === 'function') {
+      return JourneyModule.calculateExpectedFareForJourney(st, tariffConfig);
+    }
+    return null;
+  }
+
+  function renderExpectedFareScreen() {
+    const st = journeyStore.getState();
+    const lang = profile.preferredLanguage;
+    const isCab = st.vehicleCategory === 'cab';
+    const fareSnap = getExpectedFareSnapshot(st);
+
+    els.efRouteLine.textContent =
+      st.pickup && st.destination ? `${st.pickup} to ${st.destination}` : '';
+    els.efDistanceChip.textContent = st.distanceKm !== null ? `${st.distanceKm} km` : '— km';
+    els.efDurationChip.textContent = st.durationText
+      ? st.durationText
+      : st.durationMinutes !== null
+        ? `${Math.round(st.durationMinutes)} min`
+        : '— min';
+    els.efVehicleChip.textContent = isCab
+      ? t(lang, 'vehicle.cab', 'Cab')
+      : t(lang, 'vehicle.auto', 'Auto-rickshaw');
+
+    els.autoConditionsGroup.hidden = isCab;
+    els.cabConditionsGroup.hidden = !isCab;
+
+    if (document.activeElement !== els.conditionDatetimeInput) {
+      els.conditionDatetimeInput.value = (st.rideDateTime || formatLocalDateTimeInput()).slice(0, 16);
+    }
+
+    if (isCab) {
+      if (document.activeElement !== els.cabUpfrontFareInput) {
+        els.cabUpfrontFareInput.value = st.upfrontAppFare !== null ? String(st.upfrontAppFare) : '';
+      }
+      els.efTariffSource.textContent = 'Upfront app booking quote';
+      els.efEffectiveDate.textContent = 'Consumer fare comparison';
+
+      if (fareSnap && fareSnap.status === 'ready' && fareSnap.expectedFare !== null) {
+        els.expectedFareAmount.textContent = `₹${fareSnap.expectedFare}`;
+      } else {
+        els.expectedFareAmount.textContent = 'Enter quote';
+      }
+
+      const bookedRow = st.upfrontAppFare !== null ? `₹${st.upfrontAppFare}` : 'Not entered';
+      const extraRow = `₹${st.additionalCharges || 0}`;
+      els.efBreakdownList.innerHTML = [
+        ['Booked app fare', bookedRow],
+        ['Receipted tolls / charges', extraRow],
+      ]
+        .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+        .join('');
+      els.efDetourNote.textContent =
+        fareSnap?.detourAllowanceNote ||
+        'Auto-rickshaw RTO meter tariffs are never applied to cabs. Enter the upfront fare from your booking app.';
+    } else {
+      els.efTariffSource.textContent = t(
+        lang,
+        'expected.tariffSource',
+        'Pune & PCMC RTO Notification',
+      );
+      els.efEffectiveDate.textContent = t(lang, 'expected.effectiveDate', 'Effective 1 Sep 2026');
+
+      const isRural = st.municipalZone === 'rural';
+      els.zoneBtnUrban.classList.toggle('is-active', !isRural);
+      els.zoneBtnUrban.setAttribute('aria-pressed', String(!isRural));
+      els.zoneBtnRural.classList.toggle('is-active', isRural);
+      els.zoneBtnRural.setAttribute('aria-pressed', String(isRural));
+      els.luggageCountVal.textContent = String(st.luggageCount || 0);
+
+      if (fareSnap && fareSnap.status === 'ready' && fareSnap.expectedFare !== null) {
+        els.expectedFareAmount.textContent = `₹${fareSnap.expectedFare}`;
+        const nightPct = Math.round(((fareSnap.nightFactor || 1) - 1) * 100);
+        const rows = [
+          [t(lang, 'expected.baseFare', 'Base fare (first 1.5 km)'), `₹${fareSnap.baseFare}`],
+          [
+            `${t(lang, 'expected.extraDistance', 'Additional distance charges')} (${fareSnap.extraKm} km)`,
+            `₹${fareSnap.extraDistanceCharge}`,
+          ],
+          [
+            `${t(lang, 'expected.nightSurcharge', 'Night surcharge')}${nightPct > 0 ? ` (+${nightPct}%)` : ''}`,
+            `₹${fareSnap.nightSurchargeAmount}`,
+          ],
+          [
+            `${t(lang, 'expected.luggageCharges', 'Luggage charges')} (${st.luggageCount || 0})`,
+            `₹${fareSnap.luggageCharge}`,
+          ],
+        ];
+        els.efBreakdownList.innerHTML = rows
+          .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+          .join('');
+        els.efDetourNote.textContent = `Optional +10% detour allowance: up to ₹${fareSnap.fairLimitWithDetour}. ${t(
+          lang,
+          'expected.detourNote',
+          'Guidance for minor traffic detours, not official RTO tariff law.',
+        )}`;
+      } else {
+        els.expectedFareAmount.textContent = '₹—';
+        els.efBreakdownList.innerHTML = '';
+        els.efDetourNote.textContent = 'Select pickup and destination to calculate expected fare.';
+      }
+    }
+
+    syncMapFromState({ fit: true });
+  }
+
+  function renderVerifyFareScreen() {
+    const st = journeyStore.getState();
+    const isCab = st.vehicleCategory === 'cab';
+
+    els.verifyAutoMeterSection.hidden = isCab;
+    els.verifyCabBookingSection.hidden = !isCab;
+
+    if (document.activeElement !== els.verifyDemandedInput) {
+      els.verifyDemandedInput.value = st.amountDemanded !== null ? String(st.amountDemanded) : '';
+    }
+    if (document.activeElement !== els.verifyMeterInput) {
+      els.verifyMeterInput.value = st.meterReading !== null ? String(st.meterReading) : '';
+    }
+    if (document.activeElement !== els.verifyCabBookedInput) {
+      els.verifyCabBookedInput.value = st.upfrontAppFare !== null ? String(st.upfrontAppFare) : '';
+    }
+    if (els.verifyCabAcCheckbox) {
+      els.verifyCabAcCheckbox.checked = Boolean(st.acSurchargeDemanded);
+    }
+    if (document.activeElement !== els.verifyPlateInput) {
+      els.verifyPlateInput.value = st.vehicleRegistration || '';
+    }
+    if (document.activeElement !== els.verifyExtraChargesInput) {
+      els.verifyExtraChargesInput.value = st.additionalCharges ? String(st.additionalCharges) : '';
+    }
+  }
+
+  function getInvestigationSnapshot(st = journeyStore.getState()) {
+    if (st.investigationResult) return st.investigationResult;
+    if (typeof JourneyModule.investigateJourneyDiscrepancy === 'function') {
+      return JourneyModule.investigateJourneyDiscrepancy(st, tariffConfig);
+    }
+    return null;
+  }
+
+  function renderResultScreen() {
+    const st = journeyStore.getState();
+    const lang = profile.preferredLanguage;
+    const inv = getInvestigationSnapshot(st);
+    els.resultSaveToast.hidden = true;
+
+    if (!inv) return;
+
+    if (els.resultRoute) {
+      els.resultRoute.textContent =
+        st.pickup && st.destination
+          ? `${st.pickup} to ${st.destination}`
+          : st.pickup || st.destination || '';
+    }
+
+    const fs = typeof fareSummary === 'function' ? fareSummary(st, lang) : null;
+    const code = inv.outcomeCode || 'additional_info_required';
+    const localizedLabel = t(
+      lang,
+      `outcome.${code}`,
+      inv.outcomeLabel || JourneyModule.OUTCOME_LABELS?.[code] || 'Fare review summary',
+    );
+    els.resultOutcomeBadge.textContent = localizedLabel;
+    els.resultOutcomeBadge.className = `outcome-badge ${OUTCOME_TONE_CLASS[code] || 'outcome-warning'}`;
+    if (fs && fs.delta > 0) {
+      els.resultOutcomeBadge.dataset.extra = 'true';
+    } else {
+      delete els.resultOutcomeBadge.dataset.extra;
+    }
+
+    els.resExpectedFare.textContent =
+      inv.expectedFare !== null && inv.expectedFare !== undefined ? `₹${inv.expectedFare}` : '—';
+
+    if (st.vehicleCategory === 'cab') {
+      els.resMeterReading.textContent = 'Not applicable';
+    } else {
+      els.resMeterReading.textContent =
+        inv.meterReading !== null && inv.meterReading !== undefined
+          ? `₹${inv.meterReading}`
+          : 'Not provided';
+    }
+
+    els.resDemandedFare.textContent =
+      inv.amountDemanded !== null && inv.amountDemanded !== undefined
+        ? `₹${inv.amountDemanded}`
+        : 'Not entered';
+
+    if (inv.absoluteDifference !== null && inv.absoluteDifference !== undefined) {
+      const sign = inv.absoluteDifference > 0 ? '+' : inv.absoluteDifference < 0 ? '−' : '';
+      const absVal = Math.abs(inv.absoluteDifference);
+      const pctSuffix =
+        inv.percentageDifference !== null && inv.percentageDifference !== undefined
+          ? ` (${inv.percentageDifference > 0 ? '+' : ''}${inv.percentageDifference}%)`
+          : '';
+      els.resDifferenceVal.textContent = `${sign}₹${absVal}${pctSuffix}`;
+    } else {
+      els.resDifferenceVal.textContent = '—';
+    }
+
+    els.resultExplanation.textContent = aiSupplementalExplanation || inv.explanation || '';
+
+    els.resultEvidenceList.innerHTML = '';
+    const evidenceItems = Array.isArray(inv.evidenceUsed) ? inv.evidenceUsed : [];
+    for (const ev of evidenceItems) {
+      const li = document.createElement('li');
+      li.textContent = ev;
+      els.resultEvidenceList.appendChild(li);
+    }
+
+    const missingItems = Array.isArray(inv.missingInformation) ? inv.missingInformation : [];
+    if (missingItems.length > 0) {
+      els.resultMissingWrap.hidden = false;
+      els.resultMissingList.innerHTML = '';
+      for (const m of missingItems) {
+        const li = document.createElement('li');
+        li.textContent = m;
+        els.resultMissingList.appendChild(li);
+      }
+    } else {
+      els.resultMissingWrap.hidden = true;
+      els.resultMissingList.innerHTML = '';
+    }
+
+    els.resultNextAction.textContent = inv.recommendedNextAction || '';
+  }
+
+  function buildComplaintDraftForCurrentState(st = journeyStore.getState()) {
+    const lang = profile.preferredLanguage;
+    const isCab = st.vehicleCategory === 'cab';
+    const fareSnap = getExpectedFareSnapshot(st);
+    const inv = getInvestigationSnapshot(st);
+    const routeText =
+      st.pickup && st.destination
+        ? `${st.pickup} to ${st.destination}`
+        : st.pickup || st.destination || '';
+
+    let evaluationForComplaint = null;
+    if (!isCab && st.distanceKm > 0 && st.amountDemanded !== null) {
+      try {
+        evaluationForComplaint = evaluateRide(
+          {
+            distanceKm: st.distanceKm,
+            asked: st.amountDemanded,
+            rideDateTime: st.rideDateTime,
+            zone: st.municipalZone,
+            bags: st.luggageCount || 0,
+            meter: st.meterReading,
+          },
+          tariffConfig,
+        );
+      } catch {
+        evaluationForComplaint = null;
+      }
+    }
+
+    if (!evaluationForComplaint) {
+      const expected = fareSnap?.expectedFare ?? inv?.expectedFare ?? 0;
+      const fairLim = fareSnap?.fairLimitWithDetour ?? expected;
+      const asked = st.amountDemanded ?? 0;
+      evaluationForComplaint = {
+        distanceKm: st.distanceKm,
+        zone: st.municipalZone,
+        bags: st.luggageCount || 0,
+        nightFactor: fareSnap?.nightFactor || 1,
+        tariffFare: expected,
+        fairLimit: fairLim,
+        asked,
+        overFairLimit: Math.max(0, asked - fairLim),
+        overTariff: asked - expected,
+        verdictCode: inv?.outcomeCode === 'consistent' ? 'within_tariff' : 'overcharge',
+        verdictLabel: inv?.outcomeLabel || 'Possible fare discrepancy',
+        meter: {
+          provided: st.meterReading !== null,
+          meter: st.meterReading,
+          calibrated: inv?.outcomeCode !== 'recalibration_issue',
+          flags: [],
+        },
+      };
+    }
+
+    if (typeof I18nModule.buildMultilingualComplaint === 'function') {
+      return I18nModule.buildMultilingualComplaint(
+        {
+          evaluation: evaluationForComplaint,
+          mode: isCab ? 'cab' : 'auto',
+          language: lang,
+          vehicleNumber: st.vehicleRegistration || '',
+          route: routeText,
+          rideDateTime: st.rideDateTime,
+          passengerName: profile.displayName || '',
+          passengerMobile: '',
+        },
+        tariffConfig,
+      );
+    }
+
+    const fallbackMsg = [
+      'Pune RTO Fare Verification Report',
+      `Vehicle: ${st.vehicleRegistration || '[Vehicle Registration]'}`,
+      `Route: ${routeText || '[Pickup to Destination]'}`,
+      `Date & Time: ${formatReadableDateTime(st.rideDateTime, lang)}`,
+      `Distance: ${st.distanceKm ? `${st.distanceKm} km` : 'Not specified'}`,
+      `Expected Fare: ₹${evaluationForComplaint.tariffFare}`,
+      `Meter Reading: ${st.meterReading !== null ? `₹${st.meterReading}` : 'Not recorded'}`,
+      `Amount Demanded: ₹${evaluationForComplaint.asked}`,
+      `Summary: ${inv?.explanation || ''}`,
+    ].join('\n');
+
+    return {
+      message: fallbackMsg,
+      whatsappUrl: `https://wa.me/918275330101?text=${encodeURIComponent(fallbackMsg)}`,
+    };
+  }
+
+  function renderComplaintScreen() {
+    const st = journeyStore.getState();
+    const lang = profile.preferredLanguage;
+    const inv = getInvestigationSnapshot(st);
+    const fareSnap = getExpectedFareSnapshot(st);
+
+    els.complaintFeedbackMsg.hidden = true;
+    els.complaintStatusPill.textContent = t(
+      lang,
+      'complaint.draftStatus',
+      'Draft prepared — not yet submitted',
+    );
+
+    if (document.activeElement !== els.complaintVehicleInput) {
+      els.complaintVehicleInput.value = st.vehicleRegistration || '';
+    }
+
+    const routeDisplay =
+      st.pickup && st.destination ? `${st.pickup} to ${st.destination}` : 'Pune local journey';
+    const expectedVal = fareSnap?.expectedFare ?? inv?.expectedFare;
+    const diffVal = inv?.absoluteDifference;
+
+    const metaPairs = [
+      ['Route', routeDisplay],
+      ['Date & time', formatReadableDateTime(st.rideDateTime, lang)],
+      ['Distance', st.distanceKm ? `${st.distanceKm} km` : '—'],
+      ['Expected fare', expectedVal !== null && expectedVal !== undefined ? `₹${expectedVal}` : '—'],
+      ['Meter reading', st.meterReading !== null ? `₹${st.meterReading}` : 'Not recorded'],
+      ['Amount demanded', st.amountDemanded !== null ? `₹${st.amountDemanded}` : '—'],
+      [
+        'Fare difference',
+        diffVal !== null && diffVal !== undefined
+          ? `${diffVal > 0 ? '+' : ''}₹${diffVal}`
+          : '—',
+      ],
+    ];
+    els.complaintSummaryGrid.innerHTML = metaPairs
+      .map(([dt, dd]) => {
+        const dtEl = document.createElement('dt');
+        dtEl.textContent = dt;
+        const ddEl = document.createElement('dd');
+        ddEl.textContent = dd;
+        return `${dtEl.outerHTML}${ddEl.outerHTML}`;
+      })
+      .join('');
+
+    const draft = buildComplaintDraftForCurrentState(st);
+    if (!complaintManuallyEdited) {
+      els.complaintTextarea.value = draft.message;
+    }
+    els.complaintResetBtn.hidden = !complaintManuallyEdited;
+
+    const whatsappPhone = tariffConfig?.rto?.whatsappNumber || '918275330101';
+    els.complaintWhatsappLink.href = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+      els.complaintTextarea.value || draft.message,
+    )}`;
+  }
+
+  function renderActivityScreen() {
+    const lang = profile.preferredLanguage;
+    els.activityOptinBanner.hidden = Boolean(profile.historyOptIn);
+
+    const hasItems = savedJourneys.length > 0 || savedComplaints.length > 0;
+    els.activityEmptyState.hidden = hasItems;
+    els.activityClearAllBtn.hidden = !hasItems;
+
+    if (savedJourneys.length > 0) {
+      els.activityJourneysSection.hidden = false;
+      els.activityJourneysList.innerHTML = '';
+      savedJourneys.forEach((item) => {
+        const li = document.createElement('li');
+        li.className = 'saved-item-card';
+
+        const top = document.createElement('div');
+        top.className = 'saved-item-top';
+
+        const routeEl = document.createElement('p');
+        routeEl.className = 'saved-item-route';
+        routeEl.textContent = String(item.routeSummary || 'Pune journey').replace('->', 'to');
+
+        const pill = document.createElement('span');
+        const code = item.verificationStatus || 'consistent';
+        pill.className = `status-pill ${OUTCOME_TONE_CLASS[code] || 'status-pill-neutral'}`;
+        pill.textContent = t(
+          lang,
+          `outcome.${code}`,
+          JourneyModule.OUTCOME_LABELS?.[code] || 'Saved',
+        );
+
+        top.append(routeEl, pill);
+
+        const meta = document.createElement('p');
+        meta.className = 'saved-item-meta tabular';
+        const parts = [
+          item.vehicleType === 'cab' ? 'Cab' : 'Auto-rickshaw',
+          item.distanceKm ? `${item.distanceKm} km` : null,
+          item.expectedFare !== null && item.expectedFare !== undefined
+            ? `Expected ₹${item.expectedFare}`
+            : null,
+          item.demandedFare !== null && item.demandedFare !== undefined
+            ? `Demanded ₹${item.demandedFare}`
+            : null,
+          item.journeyDate || null,
+        ].filter(Boolean);
+        meta.textContent = parts.join(' · ');
+
+        const actions = document.createElement('div');
+        actions.className = 'saved-item-actions';
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn-text-compact';
+        openBtn.textContent = 'View';
+        openBtn.addEventListener('click', () => loadSavedJourneyIntoFlow(item));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn-text-compact text-danger';
+        delBtn.textContent = t(lang, 'activity.delete', 'Delete');
+        delBtn.addEventListener('click', () => deleteSingleJourney(item.journeyId));
+
+        actions.append(openBtn, delBtn);
+        li.append(top, meta, actions);
+        els.activityJourneysList.appendChild(li);
+      });
+    } else {
+      els.activityJourneysSection.hidden = true;
+    }
+
+    if (savedComplaints.length > 0) {
+      els.activityComplaintsSection.hidden = false;
+      els.activityComplaintsList.innerHTML = '';
+      savedComplaints.forEach((comp) => {
+        const li = document.createElement('li');
+        li.className = 'saved-item-card';
+
+        const top = document.createElement('div');
+        top.className = 'saved-item-top';
+
+        const title = document.createElement('p');
+        title.className = 'saved-item-route';
+        title.textContent = comp.routeSummary || 'Pune RTO Complaint Draft';
+
+        const badge = document.createElement('span');
+        badge.className = 'status-pill status-pill-warning';
+        badge.textContent = t(lang, 'complaint.draftStatus', 'Draft prepared — not yet submitted');
+
+        top.append(title, badge);
+
+        const meta = document.createElement('p');
+        meta.className = 'saved-item-meta tabular';
+        meta.textContent = formatReadableDateTime(comp.createdAt, lang);
+
+        li.append(top, meta);
+        els.activityComplaintsList.appendChild(li);
+      });
+    } else {
+      els.activityComplaintsSection.hidden = true;
+    }
+  }
+
+  function renderProfileScreen() {
+    if (document.activeElement !== els.profileNameInput) {
+      els.profileNameInput.value = profile.displayName || '';
+    }
+    els.profileOptinCheckbox.checked = Boolean(profile.historyOptIn);
+    els.profileInstallWrap.hidden = !deferredInstallPrompt;
+  }
+
+  function renderActiveScreen() {
+    switch (currentScreen) {
+      case 'home':
+        renderHomeScreen();
+        break;
+      case 'locations':
+        renderLocationsScreen();
+        break;
+      case 'route-vehicle':
+        renderRouteVehicleScreen();
+        break;
+      case 'expected-fare':
+        renderExpectedFareScreen();
+        break;
+      case 'verify-fare':
+        renderVerifyFareScreen();
+        break;
+      case 'result':
+        renderResultScreen();
+        break;
+      case 'complaint':
+        renderComplaintScreen();
+        break;
+      case 'activity':
+        renderActivityScreen();
+        break;
+      case 'profile':
+        renderProfileScreen();
+        break;
+      default:
+        break;
+    }
+  }
+
+  journeyStore.subscribe(() => {
+    els.aiDrawerUndoBtn.hidden = !journeyStore.canUndo();
+    renderActiveScreen();
+  });
+
+  // =========================================================
+  // SCREEN 1 — WELCOME, STUDIO LANDING & ONBOARDING EVENTS
+  // =========================================================
+  let pendingPostOnboardScreen = 'home';
+
+  function showOnboardingForm(targetAfter = 'home') {
+    pendingPostOnboardScreen = targetAfter || 'home';
+    navigateTo('welcome');
+    els.welcomeSplash.hidden = true;
+    els.welcomeOnboarding.hidden = false;
+    setTimeout(() => els.onboardingNameInput?.focus(), 30);
+  }
+
+  function enterAppOrOnboard(targetScreen = 'home') {
+    if (profile.onboarded) {
+      navigateTo(targetScreen);
+    } else {
+      showOnboardingForm(targetScreen);
+    }
+  }
+
+  function completeOnboarding({ asGuest = false } = {}) {
+    const rawName = asGuest ? '' : els.onboardingNameInput.value.trim();
+    profile.displayName = rawName;
+    profile.isGuest = !rawName;
+    profile.onboarded = true;
+    persistLocalProfile();
+    initRemoteSession({ forceReinit: true });
+    const dest = pendingPostOnboardScreen || 'home';
+    pendingPostOnboardScreen = 'home';
+    navigateTo(dest);
+  }
+
+  els.onboardingLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: false });
+    });
+  });
+
+  els.splashLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: profile.onboarded });
+    });
+  });
+
+  els.welcomeOnboarding?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    completeOnboarding({ asGuest: false });
+  });
+  els.onboardingGuestBtn?.addEventListener('click', () => completeOnboarding({ asGuest: true }));
+
+  const welcomeBackLink = els.welcomeOnboarding?.querySelector('.welcome-tools a[href="/"]');
+  welcomeBackLink?.addEventListener('click', (e) => {
+    e.preventDefault();
+    els.welcomeOnboarding.hidden = true;
+    els.welcomeSplash.hidden = false;
+  });
+
+  els.splashEnterBtn?.addEventListener('click', () => enterAppOrOnboard('home'));
+  els.splashStartBtn?.addEventListener('click', () => enterAppOrOnboard('locations'));
+  els.splashGoBtns.forEach((btn) => {
+    btn.addEventListener('click', () => enterAppOrOnboard(btn.dataset.go || 'locations'));
+  });
+  [els.splashTalkBtn, els.splashSpeakBtn].forEach((btn) => {
+    btn?.addEventListener('click', () => {
+      if (!profile.onboarded) {
+        profile.isGuest = true;
+        profile.onboarded = true;
+        persistLocalProfile();
+        initRemoteSession();
+      }
+      navigateTo('home');
+      openVoiceOverlay();
+    });
+  });
+  els.splashSampleBtn?.addEventListener('click', () => {
+    if (!profile.onboarded) {
+      profile.isGuest = true;
+      profile.onboarded = true;
+      persistLocalProfile();
+      initRemoteSession();
+    }
+    executeDemoJourney();
+  });
+
+  // Theme Mode Switcher (.mode buttons)
+  const MOON_ICON_SVG =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+  const SUN_ICON_SVG =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+
+  function applyThemeMode(isDark, { persist = true } = {}) {
+    if (isDark) {
+      document.documentElement.dataset.theme = 'dark';
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    els.modeToggleBtns.forEach((btn) => {
+      btn.innerHTML = isDark ? SUN_ICON_SVG : MOON_ICON_SVG;
+    });
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', isDark ? '#10141b' : '#FFFFFF');
+    }
+    mapView.setTheme?.(isDark);
+    if (persist) {
+      try {
+        localStorage.setItem('mc_theme', isDark ? 'dark' : 'light');
+      } catch {}
+    }
+  }
+
+  let initialDark = false;
+  try {
+    initialDark = localStorage.getItem('mc_theme') === 'dark';
+  } catch {}
+  applyThemeMode(initialDark, { persist: false });
+
+  els.modeToggleBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const currentlyDark = document.documentElement.dataset.theme === 'dark';
+      applyThemeMode(!currentlyDark, { persist: true });
+    });
+  });
+
+  els.topbarBrand?.addEventListener('click', () => navigateTo('home'));
+  els.topbarBrand?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      navigateTo('home');
+    }
+  });
+
+  // =========================================================
+  // TOPBAR & BOTTOM NAVIGATION EVENTS
+  // =========================================================
+  [els.langBtnEn, els.langBtnHi, els.langBtnMr].forEach((btn) => {
+    btn?.addEventListener('click', () => {
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: true });
+    });
+  });
+
+  els.topbarBackBtn?.addEventListener('click', () => {
+    const target = BACK_TARGETS[currentScreen] || 'home';
+    navigateTo(target);
+  });
+
+  els.navTabHome?.addEventListener('click', () => {
+    if (currentScreen === 'activity' || currentScreen === 'profile') {
+      navigateTo(lastHomeJourneyScreen || 'home');
+    } else {
+      navigateTo('home');
+    }
+  });
+
+  els.navTabActivity?.addEventListener('click', () => navigateTo('activity'));
+  els.navTabProfile?.addEventListener('click', () => navigateTo('profile'));
+
+  // =========================================================
+  // SCREEN 2 — HOME EVENTS & DEMO JOURNEY
+  // =========================================================
+  els.homeSearchTrigger?.addEventListener('click', () => {
+    navigateTo('locations');
+    const st = journeyStore.getState();
+    setTimeout(() => {
+      if (!st.pickup) els.pickupInput.focus();
+      else els.destinationInput.focus();
+    }, 40);
+  });
+
+  els.homeResumeBtn?.addEventListener('click', () => {
+    const st = journeyStore.getState();
+    if (st.investigationResult) navigateTo('result');
+    else if (st.distanceKm && st.distanceKm > 0) navigateTo('expected-fare');
+    else navigateTo('locations');
+  });
+
+  async function executeDemoJourney() {
+    aiSupplementalExplanation = '';
+    complaintManuallyEdited = false;
+    journeyStore.resetJourney({ keepPreferences: true });
+    journeyStore.updateJourney({
+      pickup: DEMO_JOURNEY_PRESET.pickup,
+      destination: DEMO_JOURNEY_PRESET.destination,
+      pickupCoords: DEMO_JOURNEY_PRESET.pickupCoords,
+      destinationCoords: DEMO_JOURNEY_PRESET.destinationCoords,
+      vehicleCategory: 'auto',
+      rideDateTime: formatLocalDateTimeInput(),
+    });
+    await fetchRouteForCurrentLocations({ navigateOnSuccess: true });
+  }
+
+  els.homeDemoBtn?.addEventListener('click', () => {
+    const lang = profile.preferredLanguage;
+    if (hasActiveUserJourney()) {
+      openConfirmDialog({
+        title: 'Start demo journey?',
+        body: t(
+          lang,
+          'home.confirmDemoOverwrite',
+          'Replace your current journey with the demo route?',
+        ),
+        acceptLabel: 'Load demo',
+        onAccept: executeDemoJourney,
+      });
+    } else {
+      executeDemoJourney();
+    }
+  });
+
+  els.homeVoiceBtn?.addEventListener('click', () => openVoiceOverlay());
+
+  // =========================================================
+  // SCREEN 3 — PICKUP & DESTINATION + PLACES AUTOCOMPLETE + ROUTING
+  // =========================================================
+  let placesDebounceTimer = null;
+
+  function showLocationStatus(msg, isWarning = false) {
+    els.locationStatusBanner.textContent = msg;
+    els.locationStatusBanner.className = isWarning
+      ? 'notice-banner notice-banner-warning'
+      : 'notice-banner';
+    els.locationStatusBanner.hidden = false;
+  }
+
+  function hideLocationStatus() {
+    els.locationStatusBanner.hidden = true;
+    els.locationStatusBanner.textContent = '';
+  }
+
+  function rememberRecentPlace(place) {
+    if (!place?.label) return;
+    const entry = {
+      label: place.label,
+      secondaryText: place.secondaryText || 'Pune & PCMC',
+      lat: Number.isFinite(place.lat) ? place.lat : null,
+      lng: Number.isFinite(place.lng) ? place.lng : null,
+    };
+    recentPlaces = [
+      entry,
+      ...recentPlaces.filter((p) => p.label.toLowerCase() !== entry.label.toLowerCase()),
+    ].slice(0, 6);
+    writeJsonStorage(STORAGE_KEYS.recentPlaces, recentPlaces);
+  }
+
+  function selectPlaceSuggestion(item) {
+    const coords =
+      Number.isFinite(item.lat) && Number.isFinite(item.lng)
+        ? { lat: Number(item.lat), lng: Number(item.lng) }
+        : null;
+
+    rememberRecentPlace(item);
+    hideLocationStatus();
+
+    if (activeLocationField === 'pickup') {
+      els.pickupInput.value = item.label;
+      els.pickupClearBtn.hidden = false;
+      journeyStore.updateJourney({
+        pickup: item.label,
+        pickupCoords: coords,
+      });
+      syncMapFromState({ fit: false });
+      if (!els.destinationInput.value.trim()) {
+        activeLocationField = 'destination';
+        els.destinationInput.focus();
+        renderPlaceSuggestionsList('');
         return;
       }
-      applyAgentAssistResult(data);
-    } catch {
-      els.agentErrorBanner.textContent =
-        'Network offline — instant local Pune RTO tariff calculation remains active below.';
-      els.agentErrorBanner.hidden = false;
-    } finally {
-      els.agentSubmitBtn.disabled = false;
-      els.agentSubmitLabel.textContent = origLabel;
+    } else {
+      els.destinationInput.value = item.label;
+      els.destinationClearBtn.hidden = false;
+      journeyStore.updateJourney({
+        destination: item.label,
+        destinationCoords: coords,
+      });
+      syncMapFromState({ fit: false });
+      if (!els.pickupInput.value.trim()) {
+        activeLocationField = 'pickup';
+        els.pickupInput.focus();
+        renderPlaceSuggestionsList('');
+        return;
+      }
+    }
+
+    if (els.pickupInput.value.trim() && els.destinationInput.value.trim()) {
+      fetchRouteForCurrentLocations({ navigateOnSuccess: true });
     }
   }
 
-  els.agentSubmitBtn?.addEventListener('click', () => runAgentInvestigation());
-  els.agentQueryInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      runAgentInvestigation();
-    }
-  });
+  function renderPlaceItems(items, headingText) {
+    els.placesListHeading.textContent = headingText;
+    els.placesSuggestionsList.innerHTML = '';
 
-  els.agentPromptChips.forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const chipLang = chip.dataset.promptLang;
-      const chipMode = chip.dataset.promptMode;
-      const chipQuery = chip.dataset.promptQuery || '';
-      if (chipLang) setLanguage(chipLang);
-      if (chipMode) setMode(chipMode);
-      if (els.agentQueryInput) els.agentQueryInput.value = chipQuery;
-      if (chipMode === 'cab') {
-        if (els.cabUpfront && !els.cabUpfront.value.trim()) els.cabUpfront.value = '480';
-        if (els.asked) els.asked.value = '580';
-        if (els.cabAcCheckbox) els.cabAcCheckbox.checked = true;
-        render();
-      }
-      runAgentInvestigation(chipQuery);
+    items.slice(0, 8).forEach((item) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'place-item-btn';
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'place-item-icon';
+      iconWrap.setAttribute('aria-hidden', 'true');
+      iconWrap.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+
+      const copy = document.createElement('span');
+      copy.className = 'place-item-copy';
+
+      const main = document.createElement('span');
+      main.className = 'place-item-title';
+      main.textContent = item.label;
+
+      const sub = document.createElement('span');
+      sub.className = 'place-item-sub';
+      sub.textContent = item.secondaryText || 'Pune & Pimpri-Chinchwad';
+
+      copy.append(main, sub);
+      btn.append(iconWrap, copy);
+      btn.addEventListener('click', () => selectPlaceSuggestion(item));
+      li.appendChild(btn);
+      els.placesSuggestionsList.appendChild(li);
     });
-  });
+  }
 
-  // Multilingual Voice Controller (Web Speech API + MediaRecorder Gemini fallback)
-  const voiceController = createVoiceController({
-    getLanguage: () => currentLang,
-    getMode: () => currentMode,
-    getContext: () => collectFormContext(),
-    onStateChange: (state) => {
-      if (!els.voiceMicBtn || !els.voiceStatusText) return;
-      const isListening = state === 'listening' || state === 'recording';
-      const isSpeaking = state === 'speaking';
-      els.voiceMicBtn.classList.toggle('is-listening', isListening);
-      els.voiceMicBtn.setAttribute('aria-pressed', String(isListening));
-      if (els.voiceStopBtn) els.voiceStopBtn.hidden = !isSpeaking;
+  function renderPlaceSuggestionsList(query) {
+    const q = String(query || '').trim();
+    const lang = profile.preferredLanguage;
 
-      els.voiceStatusText.className = 'voice-status-pill';
-      if (isListening) {
-        els.voiceStatusText.classList.add('is-listening');
-        els.voiceStatusText.textContent = t(currentLang, 'voiceListening', 'Listening… Tap to stop');
-      } else if (state === 'processing') {
-        els.voiceStatusText.classList.add('is-speaking');
-        els.voiceStatusText.textContent = t(currentLang, 'voiceProcessing', 'Checking rules…');
-      } else if (isSpeaking) {
-        els.voiceStatusText.classList.add('is-speaking');
-        els.voiceStatusText.textContent = 'Speaking verdict…';
+    if (!q) {
+      if (recentPlaces.length > 0) {
+        const merged = [
+          ...recentPlaces,
+          ...PUNE_POPULAR_HUBS.filter(
+            (h) => !recentPlaces.some((r) => r.label.toLowerCase() === h.label.toLowerCase()),
+          ),
+        ];
+        renderPlaceItems(merged, t(lang, 'locations.recent', 'Recent & popular locations'));
       } else {
-        els.voiceStatusText.textContent = t(currentLang, 'ai.voiceIdle', 'Voice ready');
+        renderPlaceItems(PUNE_POPULAR_HUBS, 'Pune & PCMC hubs');
       }
-    },
-    onTranscript: (text) => {
-      if (els.agentQueryInput && text) {
-        els.agentQueryInput.value = text;
-      }
-    },
-    onVoiceResult: (voiceRes) => {
-      if (voiceRes?.language && voiceRes.language !== currentLang) {
-        setLanguage(voiceRes.language);
-      }
-      if (voiceRes?.recognizedText && els.agentQueryInput) {
-        els.agentQueryInput.value = voiceRes.recognizedText;
-      }
-      if (voiceRes?.assistResult) {
-        applyAgentAssistResult(voiceRes.assistResult);
-      }
-      if (els.voiceStatusText) {
-        els.voiceStatusText.className = 'voice-status-pill is-ok';
-        els.voiceStatusText.textContent = 'Verdict ready';
-      }
-    },
-    onError: (err) => {
-      if (els.agentErrorBanner) {
-        els.agentErrorBanner.textContent =
-          err?.message || 'Voice capture unavailable — please type your fare question above.';
-        els.agentErrorBanner.hidden = false;
-      }
-    },
-  });
-
-  els.voiceMicBtn?.addEventListener('click', () => {
-    els.agentErrorBanner.hidden = true;
-    const state = voiceController.getState();
-    if (state === 'listening' || state === 'recording') {
-      voiceController.stopListening();
-    } else {
-      voiceController.startListening();
-    }
-  });
-
-  els.voiceStopBtn?.addEventListener('click', () => {
-    voiceController.stopSpeaking();
-  });
-
-  // Validation timing: blur checks, input clears errors
-  els.distance.addEventListener('blur', () => {
-    validateNumericField(els.distance, els.distanceError, {
-      required: currentMode === 'auto',
-      min: 0.1,
-      label: 'route distance (km)',
-    });
-  });
-  els.distance.addEventListener('input', () => {
-    if (els.distance.value.trim() && Number(els.distance.value) > 0) {
-      setFieldError(els.distance, els.distanceError, '');
-    }
-    render();
-  });
-
-  els.asked.addEventListener('blur', () => {
-    validateNumericField(els.asked, els.askedError, {
-      required: true,
-      min: 0,
-      label: 'amount asked (₹)',
-    });
-  });
-  els.asked.addEventListener('input', () => {
-    if (els.asked.value.trim() && Number(els.asked.value) >= 0) {
-      setFieldError(els.asked, els.askedError, '');
-    }
-    render();
-  });
-
-  els.cabUpfront?.addEventListener('blur', () => {
-    validateNumericField(els.cabUpfront, els.cabUpfrontError, {
-      required: currentMode === 'cab',
-      min: 1,
-      label: 'booked app fare (₹)',
-    });
-  });
-  els.cabUpfront?.addEventListener('input', () => {
-    if (els.cabUpfront.value.trim() && Number(els.cabUpfront.value) > 0) {
-      setFieldError(els.cabUpfront, els.cabUpfrontError, '');
-    }
-    render();
-  });
-  els.cabAcCheckbox?.addEventListener('change', render);
-  els.cabOffappCheckbox?.addEventListener('change', render);
-
-  els.meter.addEventListener('blur', () => {
-    validateNumericField(els.meter, els.meterError, {
-      required: false,
-      min: 0,
-      label: 'meter reading (₹)',
-    });
-  });
-  els.meter.addEventListener('input', () => {
-    if (!els.meter.value.trim() || Number(els.meter.value) >= 0) {
-      setFieldError(els.meter, els.meterError, '');
-    }
-    render();
-  });
-
-  els.datetime.addEventListener('input', render);
-  els.setNowBtn.addEventListener('click', () => {
-    els.datetime.value = formatDateTimeLocal(new Date());
-    render();
-  });
-
-  els.zoneUrban.addEventListener('change', render);
-  els.zoneRural.addEventListener('change', render);
-  els.vehicle.addEventListener('input', render);
-  els.route.addEventListener('input', render);
-  els.name.addEventListener('input', render);
-  els.mobile.addEventListener('input', render);
-
-  els.bags.addEventListener('input', () => {
-    const val = Number.parseInt(els.bags.value, 10);
-    if (Number.isFinite(val) && val < 0) els.bags.value = '0';
-    render();
-  });
-
-  els.bagsDec.addEventListener('click', () => {
-    const current = Math.max(0, Number.parseInt(els.bags.value || '0', 10) || 0);
-    els.bags.value = String(Math.max(0, current - 1));
-    render();
-  });
-
-  els.bagsInc.addEventListener('click', () => {
-    const current = Math.max(0, Number.parseInt(els.bags.value || '0', 10) || 0);
-    els.bags.value = String(Math.min(20, current + 1));
-    render();
-  });
-
-  els.loadHinjewadiBtn?.addEventListener('click', () => {
-    applyPreset({
-      distance: '26',
-      asked: '850',
-      hour: 18,
-      minute: 30,
-      zone: 'urban',
-      bags: 0,
-      meter: '',
-      route: 'Hinjewadi Phase 1 to Hadapsar Gadital',
-    });
-    pickupCoords = { lat: 18.5913, lng: 73.7389 };
-    dropCoords = { lat: 18.5089, lng: 73.9259 };
-    els.pickup.value = 'Hinjewadi Phase 1';
-    els.drop.value = 'Hadapsar Gadital';
-    syncExternalMapLinks();
-    fetchAndApplyRoute();
-    document.getElementById('ride-tester')?.scrollIntoView({ behavior: 'smooth' });
-  });
-
-  // Uber-style OpenStreetMap Route Picker & Interactive Pin-Drop Map
-  let leafletMap = null;
-  let routePolylineLayer = null;
-  let pickupMarker = null;
-  let dropMarker = null;
-  let pickupCoords = null;
-  let dropCoords = null;
-  let activePinMode = 'pickup';
-
-  function setPinMode(mode) {
-    activePinMode = mode === 'drop' ? 'drop' : 'pickup';
-    const isPickup = activePinMode === 'pickup';
-    els.pinModePickupBtn.classList.toggle('is-active', isPickup);
-    els.pinModePickupBtn.setAttribute('aria-pressed', String(isPickup));
-    els.pinModeDropBtn.classList.toggle('is-active', !isPickup);
-    els.pinModeDropBtn.setAttribute('aria-pressed', String(!isPickup));
-  }
-
-  function syncExternalMapLinks() {
-    const origin = els.pickup.value.trim() || 'Pune Railway Station';
-    const dest = els.drop.value.trim() || 'Hinjewadi Phase 1';
-    els.openGmapsLink.href = buildGoogleMapsLink(
-      pickupCoords ? `${pickupCoords.lat},${pickupCoords.lng}` : origin,
-      dropCoords ? `${dropCoords.lat},${dropCoords.lng}` : dest,
-    );
-    els.openOsmLink.href = buildOsmDirectionsLink(pickupCoords, dropCoords);
-  }
-
-  function makePinIcon(letter, bgColor, borderColor) {
-    return window.L.divIcon({
-      className: 'custom-osm-pin',
-      html: `<div style="width:28px;height:28px;border-radius:50%;background:${bgColor};border:2.5px solid ${borderColor};color:#fff;font:700 13px/23px system-ui,sans-serif;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,0.4);">${letter}</div>`,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-    });
-  }
-
-  async function reverseGeocodePin(lat, lng) {
-    try {
-      const res = await fetch(`/api/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`);
-      if (!res.ok) return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-      const data = await res.json();
-      return data.label || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    } catch {
-      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-    }
-  }
-
-  async function handlePinPlacement(target, lat, lng, { autoSwitchMode = false } = {}) {
-    const coords = { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
-    if (target === 'pickup') {
-      pickupCoords = coords;
-      els.pickup.value = `${coords.lat}, ${coords.lng}`;
-    } else {
-      dropCoords = coords;
-      els.drop.value = `${coords.lat}, ${coords.lng}`;
-    }
-    updateMapMarkers();
-    syncExternalMapLinks();
-
-    els.routeStatus.className = 'route-status';
-    els.routeStatus.textContent = `Resolving ${target} location on OpenStreetMap…`;
-
-    const label = await reverseGeocodePin(coords.lat, coords.lng);
-    if (target === 'pickup') {
-      els.pickup.value = label;
-      if (autoSwitchMode && !els.drop.value.trim()) {
-        setPinMode('drop');
-      }
-    } else {
-      els.drop.value = label;
-    }
-    syncExternalMapLinks();
-
-    if (els.pickup.value.trim() && els.drop.value.trim()) {
-      await fetchAndApplyRoute();
-    } else {
-      els.routeStatus.className = 'route-status is-ok';
-      els.routeStatus.textContent =
-        target === 'pickup'
-          ? `Pickup set (${label}). Now tap the map or search to set Drop.`
-          : `Drop set (${label}). Now set Pickup.`;
-    }
-  }
-
-  function updateMapMarkers(encodedPolyline = '') {
-    if (!leafletMap || !window.L) return;
-
-    if (pickupCoords) {
-      const popupEl = document.createElement('span');
-      popupEl.textContent = `Pickup: ${els.pickup.value.trim() || 'Start'}`;
-      if (!pickupMarker) {
-        pickupMarker = window.L.marker([pickupCoords.lat, pickupCoords.lng], {
-          draggable: true,
-          icon: makePinIcon('A', '#16a34a', '#14532d'),
-        }).addTo(leafletMap);
-        pickupMarker.on('dragend', () => {
-          const pos = pickupMarker.getLatLng();
-          handlePinPlacement('pickup', pos.lat, pos.lng);
-        });
-      } else {
-        pickupMarker.setLatLng([pickupCoords.lat, pickupCoords.lng]);
-      }
-      pickupMarker.bindPopup(popupEl);
-    } else if (pickupMarker) {
-      leafletMap.removeLayer(pickupMarker);
-      pickupMarker = null;
-    }
-
-    if (dropCoords) {
-      const popupEl = document.createElement('span');
-      popupEl.textContent = `Drop: ${els.drop.value.trim() || 'End'}`;
-      if (!dropMarker) {
-        dropMarker = window.L.marker([dropCoords.lat, dropCoords.lng], {
-          draggable: true,
-          icon: makePinIcon('B', '#dc2626', '#7f1d1d'),
-        }).addTo(leafletMap);
-        dropMarker.on('dragend', () => {
-          const pos = dropMarker.getLatLng();
-          handlePinPlacement('drop', pos.lat, pos.lng);
-        });
-      } else {
-        dropMarker.setLatLng([dropCoords.lat, dropCoords.lng]);
-      }
-      dropMarker.bindPopup(popupEl);
-    } else if (dropMarker) {
-      leafletMap.removeLayer(dropMarker);
-      dropMarker = null;
-    }
-
-    if (routePolylineLayer) {
-      leafletMap.removeLayer(routePolylineLayer);
-      routePolylineLayer = null;
-    }
-
-    const points = decodePolyline(encodedPolyline || '');
-    if (points.length > 1) {
-      routePolylineLayer = window.L.polyline(points, {
-        color: '#d97706',
-        weight: 5,
-        opacity: 0.92,
-      }).addTo(leafletMap);
-      leafletMap.fitBounds(routePolylineLayer.getBounds(), { padding: [28, 28] });
-    } else if (pickupCoords && dropCoords) {
-      leafletMap.fitBounds(
-        [
-          [pickupCoords.lat, pickupCoords.lng],
-          [dropCoords.lat, dropCoords.lng],
-        ],
-        { padding: [28, 28] },
-      );
-    } else if (pickupCoords) {
-      leafletMap.setView([pickupCoords.lat, pickupCoords.lng], 14);
-    } else if (dropCoords) {
-      leafletMap.setView([dropCoords.lat, dropCoords.lng], 14);
-    }
-  }
-
-  function initInteractiveOsmMap() {
-    if (!window.L || !els.routeMapEl || leafletMap) return;
-    leafletMap = window.L.map(els.routeMapEl, { zoomControl: true }).setView([18.5204, 73.8567], 12);
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(leafletMap);
-
-    leafletMap.on('click', (e) => {
-      handlePinPlacement(activePinMode, e.latlng.lat, e.latlng.lng, { autoSwitchMode: true });
-    });
-
-    if (pickupCoords || dropCoords) {
-      updateMapMarkers();
-    }
-    setTimeout(() => leafletMap?.invalidateSize(), 100);
-  }
-
-  if (window.L) {
-    initInteractiveOsmMap();
-  } else {
-    window.addEventListener('load', initInteractiveOsmMap, { once: true });
-  }
-
-  async function fetchAndApplyRoute() {
-    const origin = els.pickup.value.trim();
-    const destination = els.drop.value.trim();
-    if ((!origin && !pickupCoords) || (!destination && !dropCoords)) {
-      els.routeStatus.className = 'route-status is-error';
-      els.routeStatus.textContent = 'Select or pin both Pickup and Drop locations.';
       return;
     }
 
-    els.calcRouteBtn.disabled = true;
-    els.routeStatus.className = 'route-status';
-    els.routeStatus.textContent = 'Calculating driving route…';
+    const lower = q.toLowerCase();
+    const localMatches = PUNE_POPULAR_HUBS.filter(
+      (p) =>
+        p.label.toLowerCase().includes(lower) || p.secondaryText.toLowerCase().includes(lower),
+    );
+    renderPlaceItems(
+      localMatches.length > 0 ? localMatches : PUNE_POPULAR_HUBS.slice(0, 5),
+      'Matching locations',
+    );
+  }
+
+  function attachLocationInputHandlers(inputEl, clearBtn, fieldType) {
+    inputEl?.addEventListener('focus', () => {
+      activeLocationField = fieldType;
+      if (mapPinModeActive) {
+        setPinTarget(fieldType);
+      }
+      renderPlaceSuggestionsList(inputEl.value);
+    });
+
+    inputEl?.addEventListener('input', () => {
+      activeLocationField = fieldType;
+      const val = inputEl.value;
+      clearBtn.hidden = !val.trim();
+
+      if (fieldType === 'pickup') {
+        journeyStore.updateJourney({ pickup: val.trim(), pickupCoords: null });
+      } else {
+        journeyStore.updateJourney({ destination: val.trim(), destinationCoords: null });
+      }
+
+      renderPlaceSuggestionsList(val);
+
+      clearTimeout(placesDebounceTimer);
+      const cleanQ = val.trim();
+      if (cleanQ.length < 2) return;
+
+      const placesToken = journeyStore.nextAsyncToken('places');
+      placesDebounceTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/places?q=${encodeURIComponent(cleanQ)}`);
+          if (!res.ok || !journeyStore.isLatestToken('places', placesToken)) return;
+          const data = await res.json();
+          if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+            renderPlaceItems(data.suggestions, 'Pune & PCMC results');
+          }
+        } catch {
+          // Keep offline Pune hub matches
+        }
+      }, 220);
+    });
+
+    clearBtn?.addEventListener('click', () => {
+      inputEl.value = '';
+      clearBtn.hidden = true;
+      if (fieldType === 'pickup') {
+        journeyStore.updateJourney({ pickup: '', pickupCoords: null });
+      } else {
+        journeyStore.updateJourney({ destination: '', destinationCoords: null });
+      }
+      syncMapFromState({ fit: false });
+      inputEl.focus();
+      renderPlaceSuggestionsList('');
+    });
+  }
+
+  attachLocationInputHandlers(els.pickupInput, els.pickupClearBtn, 'pickup');
+  attachLocationInputHandlers(els.destinationInput, els.destinationClearBtn, 'destination');
+
+  els.swapLocationsBtn?.addEventListener('click', () => {
+    const st = journeyStore.getState();
+    const nextPickup = els.destinationInput.value.trim();
+    const nextDest = els.pickupInput.value.trim();
+    els.pickupInput.value = nextPickup;
+    els.destinationInput.value = nextDest;
+    els.pickupClearBtn.hidden = !nextPickup;
+    els.destinationClearBtn.hidden = !nextDest;
+
+    journeyStore.updateJourney({
+      pickup: nextPickup,
+      destination: nextDest,
+      pickupCoords: st.destinationCoords,
+      destinationCoords: st.pickupCoords,
+    });
+    syncMapFromState({ fit: true });
+  });
+
+  function setPinTarget(target) {
+    const mode = target === 'pickup' ? 'pickup' : 'destination';
+    activeLocationField = mode;
+    mapView.setPinSelectionMode(mode);
+    els.mapPinPickupBtn.classList.toggle('is-active', mode === 'pickup');
+    els.mapPinPickupBtn.setAttribute('aria-pressed', String(mode === 'pickup'));
+    els.mapPinDestBtn.classList.toggle('is-active', mode === 'destination');
+    els.mapPinDestBtn.setAttribute('aria-pressed', String(mode === 'destination'));
+  }
+
+  function setPinOnMapActive(active) {
+    mapPinModeActive = Boolean(active);
+    els.pinOnMapBtn.setAttribute('aria-pressed', String(mapPinModeActive));
+    if (mapPinModeActive) {
+      setPinTarget(activeLocationField);
+    } else {
+      mapView.setPinSelectionMode(null);
+    }
+    updateMobileMapVisibility();
+  }
+
+  els.pinOnMapBtn?.addEventListener('click', () => {
+    setPinOnMapActive(!mapPinModeActive);
+  });
+  els.mapPinPickupBtn?.addEventListener('click', () => setPinTarget('pickup'));
+  els.mapPinDestBtn?.addEventListener('click', () => setPinTarget('destination'));
+  els.mapPinDoneBtn?.addEventListener('click', () => setPinOnMapActive(false));
+
+  els.useGpsBtn?.addEventListener('click', () => {
+    const lang = profile.preferredLanguage;
+    if (!navigator.geolocation) {
+      showLocationStatus(
+        t(
+          lang,
+          'locations.gpsDenied',
+          'Location access is unavailable. Search for a pickup point or pin on the map.',
+        ),
+        true,
+      );
+      return;
+    }
+
+    showLocationStatus('Detecting your current location...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        let label = 'Current location';
+        try {
+          const revRes = await fetch(
+            `/api/reverse?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+          );
+          if (revRes.ok) {
+            const revData = await revRes.json();
+            if (revData.label) label = revData.label;
+          }
+        } catch {
+          label = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        }
+
+        els.pickupInput.value = label;
+        els.pickupClearBtn.hidden = false;
+        journeyStore.updateJourney({
+          pickup: label,
+          pickupCoords: { lat, lng },
+        });
+        hideLocationStatus();
+        syncMapFromState({ fit: false });
+        mapView.panTo({ lat, lng }, 15);
+
+        if (!els.destinationInput.value.trim()) {
+          activeLocationField = 'destination';
+          els.destinationInput.focus();
+        } else {
+          fetchRouteForCurrentLocations({ navigateOnSuccess: true });
+        }
+      },
+      () => {
+        showLocationStatus(
+          t(
+            lang,
+            'locations.gpsDenied',
+            'Location access is turned off. Search for a place or move the map pin.',
+          ),
+          true,
+        );
+      },
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 15000 },
+    );
+  });
+
+  async function fetchRouteForCurrentLocations({ navigateOnSuccess = true } = {}) {
+    const pickupText = els.pickupInput.value.trim() || journeyStore.getState().pickup;
+    const destText = els.destinationInput.value.trim() || journeyStore.getState().destination;
+    const st = journeyStore.getState();
+
+    if (!pickupText && !st.pickupCoords) {
+      showLocationStatus('Please enter or select a pickup location.', true);
+      els.pickupInput.focus();
+      return false;
+    }
+    if (!destText && !st.destinationCoords) {
+      showLocationStatus('Please enter or select a destination.', true);
+      els.destinationInput.focus();
+      return false;
+    }
+
+    hideLocationStatus();
+    const routeToken = journeyStore.nextAsyncToken('route');
+    els.confirmLocationsBtn.disabled = true;
+    const origBtnText = els.confirmLocationsBtn.textContent;
+    els.confirmLocationsBtn.textContent = 'Calculating route...';
 
     try {
       const response = await fetch('/api/route', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          origin,
-          destination,
-          originCoords: pickupCoords,
-          destinationCoords: dropCoords,
+          origin: pickupText,
+          destination: destText,
+          originCoords: st.pickupCoords,
+          destinationCoords: st.destinationCoords,
         }),
       });
-      const data = await response.json();
+
+      if (!journeyStore.isLatestToken('route', routeToken)) return false;
+
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        els.routeStatus.className = 'route-status is-error';
-        els.routeStatus.textContent = data.error || 'Could not calculate route.';
-        return;
-      }
-
-      if (data.originCoords) pickupCoords = data.originCoords;
-      if (data.destinationCoords) dropCoords = data.destinationCoords;
-      latestRouteBand = data.routeBand || null;
-
-      if (data.suggestedZone?.zone === 'rural' && els.zoneRural) {
-        els.zoneRural.checked = true;
-      } else if (data.suggestedZone?.zone === 'urban' && els.zoneUrban) {
-        els.zoneUrban.checked = true;
-      }
-
-      els.distance.value = String(data.distanceKm);
-      setFieldError(els.distance, els.distanceError, '');
-      els.route.value = `${data.originLabel || origin} → ${data.destinationLabel || destination}`;
-      if (data.googleMapsUrl) els.openGmapsLink.href = data.googleMapsUrl;
-      if (data.osmUrl) els.openOsmLink.href = data.osmUrl;
-
-      const providerLabel =
-        data.provider === 'google-routes' ? 'Google Maps Routes' : 'OpenStreetMap + OSRM';
-      const bandSuffix =
-        latestRouteBand && latestRouteBand.alternativeCount > 1
-          ? ` (${latestRouteBand.minDistanceKm}–${latestRouteBand.maxDistanceKm} km across ${latestRouteBand.alternativeCount} routes)`
-          : '';
-      const trafficSuffix =
-        latestRouteBand && latestRouteBand.trafficDelayMinutes > 0
-          ? ` • +${latestRouteBand.trafficDelayMinutes} min traffic`
-          : '';
-      const zoneSuffix = data.suggestedZone?.reason ? ` • ${data.suggestedZone.reason}` : '';
-      els.routeStatus.className = 'route-status is-ok';
-      els.routeStatus.textContent = `${data.distanceKm} km • ~${data.durationText}${bandSuffix}${trafficSuffix} (${providerLabel})${zoneSuffix}`;
-
-      initInteractiveOsmMap();
-      updateMapMarkers(data.encodedPolyline || '');
-      render();
-    } catch {
-      els.routeStatus.className = 'route-status is-error';
-      els.routeStatus.textContent = 'Route lookup unavailable. Enter km manually below.';
-    } finally {
-      els.calcRouteBtn.disabled = false;
-    }
-  }
-
-  // Uber-style interactive dropdowns for Pickup & Drop
-  function setupPlaceAutocomplete(inputEl, dropdownEl, target) {
-    let fetchTimer = null;
-    let items = [];
-    let highlightedIndex = -1;
-
-    function closeDropdown() {
-      dropdownEl.hidden = true;
-      inputEl.setAttribute('aria-expanded', 'false');
-      highlightedIndex = -1;
-    }
-
-    function selectItem(item) {
-      inputEl.value = item.label;
-      const coords =
-        Number.isFinite(item.lat) && Number.isFinite(item.lng)
-          ? { lat: item.lat, lng: item.lng }
-          : null;
-      if (target === 'pickup') {
-        pickupCoords = coords;
-      } else {
-        dropCoords = coords;
-      }
-      closeDropdown();
-      initInteractiveOsmMap();
-      updateMapMarkers();
-      syncExternalMapLinks();
-
-      if (els.pickup.value.trim() && els.drop.value.trim()) {
-        fetchAndApplyRoute();
-      } else if (target === 'pickup' && !els.drop.value.trim()) {
-        els.drop.focus();
-      }
-    }
-
-    function renderDropdown(list) {
-      items = list.slice(0, 6);
-      highlightedIndex = -1;
-      if (items.length === 0) {
-        closeDropdown();
-        return;
-      }
-
-      dropdownEl.innerHTML = '';
-      items.forEach((item, idx) => {
-        const li = document.createElement('li');
-        li.setAttribute('role', 'option');
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'place-option';
-        btn.dataset.index = String(idx);
-
-        const main = document.createElement('span');
-        main.className = 'place-option-main';
-        main.textContent = item.label;
-
-        const sub = document.createElement('span');
-        sub.className = 'place-option-sub';
-        sub.textContent = item.secondaryText || 'Pune / Pimpri-Chinchwad';
-
-        btn.append(main, sub);
-        btn.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          selectItem(item);
+        // Never fabricate coordinates or distance; move to Screen 4 with honest manual km field if needed
+        journeyStore.updateJourney({
+          pickup: pickupText,
+          destination: destText,
         });
-        li.appendChild(btn);
-        dropdownEl.appendChild(li);
-      });
-
-      dropdownEl.hidden = false;
-      inputEl.setAttribute('aria-expanded', 'true');
-    }
-
-    function filterLocal(q) {
-      const clean = q.trim().toLowerCase();
-      if (!clean) return DEFAULT_PUNE_SUGGESTIONS.slice(0, 6);
-      return DEFAULT_PUNE_SUGGESTIONS.filter(
-        (p) =>
-          p.label.toLowerCase().includes(clean) || p.secondaryText.toLowerCase().includes(clean),
-      ).slice(0, 6);
-    }
-
-    inputEl.addEventListener('focus', () => {
-      const local = filterLocal(inputEl.value);
-      renderDropdown(local);
-    });
-
-    inputEl.addEventListener('input', () => {
-      if (target === 'pickup') pickupCoords = null;
-      else dropCoords = null;
-      syncExternalMapLinks();
-
-      const q = inputEl.value.trim();
-      renderDropdown(filterLocal(q));
-
-      clearTimeout(fetchTimer);
-      if (q.length < 2) return;
-
-      fetchTimer = setTimeout(async () => {
-        try {
-          const res = await fetch(`/api/places?q=${encodeURIComponent(q)}`);
-          if (!res.ok) return;
-          const data = await res.json();
-          if (
-            Array.isArray(data.suggestions) &&
-            data.suggestions.length > 0 &&
-            document.activeElement === inputEl
-          ) {
-            renderDropdown(data.suggestions);
-          }
-        } catch {
-          // Keep local Pune suggestions
+        if (navigateOnSuccess) {
+          navigateTo('route-vehicle');
+        } else {
+          showLocationStatus(
+            data.error || 'Could not resolve road distance right now. Enter road km on the next step.',
+            true,
+          );
         }
-      }, 240);
-    });
-
-    inputEl.addEventListener('keydown', (e) => {
-      if (dropdownEl.hidden || items.length === 0) return;
-      const optionBtns = dropdownEl.querySelectorAll('.place-option');
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        highlightedIndex = (highlightedIndex + 1) % items.length;
-        optionBtns.forEach((b, i) => b.classList.toggle('is-highlighted', i === highlightedIndex));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        highlightedIndex = (highlightedIndex - 1 + items.length) % items.length;
-        optionBtns.forEach((b, i) => b.classList.toggle('is-highlighted', i === highlightedIndex));
-      } else if (e.key === 'Enter' && highlightedIndex >= 0) {
-        e.preventDefault();
-        selectItem(items[highlightedIndex]);
-      } else if (e.key === 'Escape') {
-        closeDropdown();
+        return false;
       }
-    });
 
-    inputEl.addEventListener('blur', () => {
-      setTimeout(closeDropdown, 140);
-    });
+      const patch = {
+        pickup: data.originLabel || pickupText,
+        destination: data.destinationLabel || destText,
+        pickupCoords: data.originCoords || st.pickupCoords,
+        destinationCoords: data.destinationCoords || st.destinationCoords,
+        distanceKm: data.distanceKm,
+        durationMinutes: data.durationMinutes ?? null,
+        durationText: data.durationText || '',
+        encodedPolyline: data.encodedPolyline || '',
+        routeBand: data.routeBand || null,
+      };
+      if (data.suggestedZone?.zone === 'rural' || data.suggestedZone?.zone === 'urban') {
+        patch.municipalZone = data.suggestedZone.zone;
+      }
+
+      journeyStore.updateJourney(patch);
+      syncMapFromState({ fit: true });
+
+      if (navigateOnSuccess) {
+        navigateTo('route-vehicle');
+      }
+      return true;
+    } catch {
+      if (journeyStore.isLatestToken('route', routeToken)) {
+        journeyStore.updateJourney({
+          pickup: pickupText,
+          destination: destText,
+        });
+        if (navigateOnSuccess) {
+          navigateTo('route-vehicle');
+        }
+      }
+      return false;
+    } finally {
+      els.confirmLocationsBtn.disabled = false;
+      els.confirmLocationsBtn.textContent = origBtnText;
+    }
   }
 
-  setupPlaceAutocomplete(els.pickup, els.pickupDropdown, 'pickup');
-  setupPlaceAutocomplete(els.drop, els.dropDropdown, 'drop');
+  els.confirmLocationsBtn?.addEventListener('click', () => {
+    fetchRouteForCurrentLocations({ navigateOnSuccess: true });
+  });
 
-  els.pinModePickupBtn.addEventListener('click', () => setPinMode('pickup'));
-  els.pinModeDropBtn.addEventListener('click', () => setPinMode('drop'));
+  // =========================================================
+  // SCREEN 4 — ROUTE & VEHICLE SELECTION EVENTS
+  // =========================================================
+  els.rvEditLocationsBtn?.addEventListener('click', () => navigateTo('locations'));
 
-  els.swapRouteBtn.addEventListener('click', () => {
-    const prevPickup = els.pickup.value;
-    const prevPickupCoords = pickupCoords;
-    els.pickup.value = els.drop.value;
-    els.drop.value = prevPickup;
-    pickupCoords = dropCoords;
-    dropCoords = prevPickupCoords;
-    syncExternalMapLinks();
-    updateMapMarkers();
-    if (els.pickup.value.trim() && els.drop.value.trim()) {
-      fetchAndApplyRoute();
+  els.rvManualDistanceInput?.addEventListener('input', () => {
+    const parsed = parseOptionalNumber(els.rvManualDistanceInput.value);
+    if (parsed !== null && Number.isFinite(parsed) && parsed > 0) {
+      journeyStore.updateJourney({ distanceKm: parsed });
     }
   });
 
-  els.calcRouteBtn.addEventListener('click', fetchAndApplyRoute);
+  els.vehicleCardAuto?.addEventListener('click', () => {
+    journeyStore.updateJourney({ vehicleCategory: 'auto' });
+  });
 
-  els.routePresetBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const originLabel = btn.dataset.origin || '';
-      const destLabel = btn.dataset.dest || '';
-      const originHub = DEFAULT_PUNE_SUGGESTIONS.find((p) => p.label === originLabel);
-      const destHub = DEFAULT_PUNE_SUGGESTIONS.find((p) => p.label === destLabel);
-      pickupCoords = originHub ? { lat: originHub.lat, lng: originHub.lng } : null;
-      dropCoords = destHub ? { lat: destHub.lat, lng: destHub.lng } : null;
-      els.pickup.value = originLabel;
-      els.drop.value = destLabel;
-      syncExternalMapLinks();
-      fetchAndApplyRoute();
+  els.vehicleCardCab?.addEventListener('click', () => {
+    journeyStore.updateJourney({ vehicleCategory: 'cab' });
+  });
+
+  els.viewExpectedFareBtn?.addEventListener('click', () => {
+    const st = journeyStore.getState();
+    if (st.vehicleCategory === 'auto' && (!st.distanceKm || st.distanceKm <= 0)) {
+      const manualVal = parseOptionalNumber(els.rvManualDistanceInput.value);
+      if (manualVal !== null && Number.isFinite(manualVal) && manualVal > 0) {
+        journeyStore.updateJourney({ distanceKm: manualVal });
+      } else {
+        els.rvManualDistanceWrap.hidden = false;
+        els.rvManualDistanceInput.focus();
+        return;
+      }
+    }
+    navigateTo('expected-fare');
+  });
+
+  // =========================================================
+  // SCREEN 5 — EXPECTED FARE & INLINE CONDITIONS EVENTS
+  // =========================================================
+  els.conditionDatetimeInput?.addEventListener('change', () => {
+    if (els.conditionDatetimeInput.value) {
+      journeyStore.updateJourney({ rideDateTime: els.conditionDatetimeInput.value });
+    }
+  });
+
+  els.conditionNowBtn?.addEventListener('click', () => {
+    const nowStr = formatLocalDateTimeInput();
+    els.conditionDatetimeInput.value = nowStr;
+    journeyStore.updateJourney({ rideDateTime: nowStr });
+  });
+
+  els.zoneBtnUrban?.addEventListener('click', () => {
+    journeyStore.updateJourney({ municipalZone: 'urban' });
+  });
+
+  els.zoneBtnRural?.addEventListener('click', () => {
+    journeyStore.updateJourney({ municipalZone: 'rural' });
+  });
+
+  els.luggageDecBtn?.addEventListener('click', () => {
+    journeyStore.removeLuggage(1);
+  });
+
+  els.luggageIncBtn?.addEventListener('click', () => {
+    journeyStore.addLuggage(1);
+  });
+
+  els.cabUpfrontFareInput?.addEventListener('input', () => {
+    const num = parseOptionalNumber(els.cabUpfrontFareInput.value);
+    journeyStore.updateJourney({
+      upfrontAppFare: num !== null && Number.isFinite(num) && num > 0 ? num : null,
     });
   });
 
-  els.useGpsBtn.addEventListener('click', () => {
-    if (!navigator.geolocation) {
-      els.routeStatus.className = 'route-status is-error';
-      els.routeStatus.textContent = 'Geolocation is not supported in this browser.';
+  els.checkActualFareBtn?.addEventListener('click', () => {
+    navigateTo('verify-fare');
+    setTimeout(() => els.verifyDemandedInput.focus(), 40);
+  });
+
+  els.editJourneyBtn?.addEventListener('click', () => {
+    navigateTo('locations');
+  });
+
+  // =========================================================
+  // SCREEN 6 — FARE VERIFICATION & OPTIONAL OCR SCANS
+  // =========================================================
+  function formatConfidenceBadge(tier, lang = profile.preferredLanguage) {
+    const clean = ['high', 'medium', 'low'].includes(String(tier || '').toLowerCase())
+      ? String(tier).toLowerCase()
+      : 'low';
+    const label = t(
+      lang,
+      `verify.confidence.${clean}`,
+      clean.charAt(0).toUpperCase() + clean.slice(1),
+    );
+    const pillClass =
+      clean === 'high'
+        ? 'status-pill status-pill-success'
+        : clean === 'medium'
+          ? 'status-pill status-pill-warning'
+          : 'status-pill status-pill-error';
+    return { clean, label: `${label} confidence`, pillClass };
+  }
+
+  els.meterScanTriggerBtn?.addEventListener('click', () => els.meterPhotoInput.click());
+
+  els.meterPhotoInput?.addEventListener('change', async () => {
+    const file = els.meterPhotoInput.files?.[0];
+    if (!file) return;
+
+    els.meterOcrFeedback.hidden = false;
+    els.meterOcrConfidence.className = 'status-pill status-pill-neutral';
+    els.meterOcrConfidence.textContent = 'Reading photo...';
+    els.meterOcrNote.textContent = 'Extracting displayed meter amount...';
+
+    try {
+      const prepared = await prepareImageForOcr(file);
+      els.meterOcrThumb.src = prepared.previewUrl;
+      els.meterOcrThumb.hidden = false;
+
+      const res = await fetch('/api/ocr-meter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        els.meterOcrConfidence.className = 'status-pill status-pill-warning';
+        els.meterOcrConfidence.textContent = 'Manual entry';
+        els.meterOcrNote.textContent =
+          data.error || 'Could not scan photo right now. Enter the meter reading manually above.';
+        return;
+      }
+
+      const conf = formatConfidenceBadge(data.confidence);
+      els.meterOcrConfidence.className = conf.pillClass;
+      els.meterOcrConfidence.textContent = conf.label;
+      els.meterOcrNote.textContent = data.note || '';
+
+      if (typeof data.fare === 'number' && Number.isFinite(data.fare)) {
+        els.verifyMeterInput.value = String(data.fare);
+        journeyStore.updateJourney({
+          meterReading: data.fare,
+          evidenceConfidence: { meter: conf.clean },
+        });
+      } else {
+        journeyStore.updateJourney({
+          evidenceConfidence: { meter: 'low' },
+        });
+      }
+    } catch {
+      els.meterOcrConfidence.className = 'status-pill status-pill-warning';
+      els.meterOcrConfidence.textContent = 'Manual entry';
+      els.meterOcrNote.textContent = 'Enter the displayed meter reading manually above.';
+    }
+  });
+
+  els.meterOcrClearBtn?.addEventListener('click', () => {
+    els.meterPhotoInput.value = '';
+    els.meterOcrFeedback.hidden = true;
+    els.meterOcrThumb.removeAttribute('src');
+    els.meterOcrThumb.hidden = true;
+    journeyStore.updateJourney({ evidenceConfidence: { meter: null } });
+  });
+
+  // Cab Booking Screenshot OCR
+  els.cabScreenshotBtn?.addEventListener('click', () => els.cabScreenshotInput.click());
+
+  els.cabScreenshotInput?.addEventListener('change', async () => {
+    const file = els.cabScreenshotInput.files?.[0];
+    if (!file) return;
+
+    els.cabOcrFeedback.hidden = false;
+    els.cabOcrConfidence.className = 'status-pill status-pill-neutral';
+    els.cabOcrConfidence.textContent = 'Reading screenshot...';
+    els.cabOcrNote.textContent = 'Extracting booked fare...';
+
+    try {
+      const prepared = await prepareImageForOcr(file);
+      const res = await fetch('/api/ocr-meter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        els.cabOcrConfidence.className = 'status-pill status-pill-warning';
+        els.cabOcrConfidence.textContent = 'Manual entry';
+        els.cabOcrNote.textContent =
+          data.error || 'Enter your upfront booked fare manually in the box above.';
+        return;
+      }
+
+      const conf = formatConfidenceBadge(data.confidence);
+      els.cabOcrConfidence.className = conf.pillClass;
+      els.cabOcrConfidence.textContent = conf.label;
+      els.cabOcrNote.textContent = data.note || '';
+
+      if (typeof data.fare === 'number' && Number.isFinite(data.fare) && data.fare > 0) {
+        els.verifyCabBookedInput.value = String(data.fare);
+        els.verifyCabBookedError.hidden = true;
+        journeyStore.updateJourney({
+          upfrontAppFare: data.fare,
+          evidenceConfidence: { booking: conf.clean },
+        });
+      }
+    } catch {
+      els.cabOcrConfidence.className = 'status-pill status-pill-warning';
+      els.cabOcrConfidence.textContent = 'Manual entry';
+      els.cabOcrNote.textContent = 'Enter your upfront booked fare manually above.';
+    }
+  });
+
+  els.cabOcrClearBtn?.addEventListener('click', () => {
+    els.cabScreenshotInput.value = '';
+    els.cabOcrFeedback.hidden = true;
+    journeyStore.updateJourney({ evidenceConfidence: { booking: null } });
+  });
+
+  // Vehicle Number Plate OCR (`POST /api/ocr-plate`)
+  els.plateScanTriggerBtn?.addEventListener('click', () => els.platePhotoInput.click());
+
+  els.platePhotoInput?.addEventListener('change', async () => {
+    const file = els.platePhotoInput.files?.[0];
+    if (!file) return;
+
+    els.plateOcrFeedback.hidden = false;
+    els.plateOcrRto.hidden = true;
+    els.plateOcrConfidence.className = 'status-pill status-pill-neutral';
+    els.plateOcrConfidence.textContent = 'Reading plate...';
+    els.plateOcrNote.textContent = 'Extracting vehicle registration...';
+
+    try {
+      const prepared = await prepareImageForOcr(file);
+      els.plateOcrThumb.src = prepared.previewUrl;
+      els.plateOcrThumb.hidden = false;
+
+      const res = await fetch('/api/ocr-plate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          imageBase64: prepared.base64,
+          mimeType: prepared.mimeType,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        els.plateOcrConfidence.className = 'status-pill status-pill-warning';
+        els.plateOcrConfidence.textContent = 'Manual entry';
+        els.plateOcrNote.textContent =
+          data.error || 'Enter the vehicle number manually above.';
+        return;
+      }
+
+      const conf = formatConfidenceBadge(data.confidence);
+      els.plateOcrConfidence.className = conf.pillClass;
+      els.plateOcrConfidence.textContent = conf.label;
+      els.plateOcrNote.textContent = data.note || '';
+
+      if (typeof data.plate === 'string' && data.plate.trim()) {
+        els.verifyPlateInput.value = data.plate.trim();
+        if (data.rtoCode) {
+          els.plateOcrRto.textContent = data.isPuneRegion
+            ? `${data.rtoCode} Pune/PCMC`
+            : data.rtoCode;
+          els.plateOcrRto.hidden = false;
+        }
+        journeyStore.updateJourney({
+          vehicleRegistration: data.plate.trim(),
+          evidenceConfidence: { plate: conf.clean },
+        });
+      }
+    } catch {
+      els.plateOcrConfidence.className = 'status-pill status-pill-warning';
+      els.plateOcrConfidence.textContent = 'Manual entry';
+      els.plateOcrNote.textContent = 'Enter the vehicle number manually above.';
+    }
+  });
+
+  els.plateOcrClearBtn?.addEventListener('click', () => {
+    els.platePhotoInput.value = '';
+    els.plateOcrFeedback.hidden = true;
+    els.plateOcrThumb.removeAttribute('src');
+    els.plateOcrThumb.hidden = true;
+    els.plateOcrRto.hidden = true;
+    journeyStore.updateJourney({ evidenceConfidence: { plate: null } });
+  });
+
+  // Live sync on Screen 6 text inputs
+  els.verifyDemandedInput?.addEventListener('input', () => {
+    els.verifyDemandedError.hidden = true;
+  });
+
+  els.verifyPlateInput?.addEventListener('blur', () => {
+    const raw = els.verifyPlateInput.value.trim();
+    if (!raw) {
+      journeyStore.updateJourney({ vehicleRegistration: '' });
       return;
     }
-    els.routeStatus.className = 'route-status';
-    els.routeStatus.textContent = 'Getting current GPS coordinates…';
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        initInteractiveOsmMap();
-        handlePinPlacement('pickup', pos.coords.latitude, pos.coords.longitude, {
-          autoSwitchMode: true,
-        });
-      },
-      () => {
-        els.routeStatus.className = 'route-status is-error';
-        els.routeStatus.textContent = 'Location permission denied. Search or tap the map instead.';
-      },
-      { enableHighAccuracy: true, timeout: 8000 },
+    const resolved = resolvePuneRtoJurisdiction(raw);
+    const normalized = resolved.validFormat && resolved.normalizedPlate ? resolved.normalizedPlate : raw.toUpperCase();
+    els.verifyPlateInput.value = normalized;
+    journeyStore.updateJourney({ vehicleRegistration: normalized });
+  });
+
+  els.runVerifyFareBtn?.addEventListener('click', async () => {
+    const st = journeyStore.getState();
+    const demanded = parseOptionalNumber(els.verifyDemandedInput.value);
+    const meterVal = parseOptionalNumber(els.verifyMeterInput.value);
+    const cabBookedVal = parseOptionalNumber(els.verifyCabBookedInput.value);
+    const extraChargesVal = parseOptionalNumber(els.verifyExtraChargesInput.value);
+
+    if (
+      (demanded === null || !Number.isFinite(demanded) || demanded < 0) &&
+      (st.vehicleCategory === 'cab' || meterVal === null || !Number.isFinite(meterVal))
+    ) {
+      els.verifyDemandedError.textContent = 'Enter the fare demanded by the driver.';
+      els.verifyDemandedError.hidden = false;
+      els.verifyDemandedInput.focus();
+      return;
+    }
+
+    if (st.vehicleCategory === 'cab') {
+      if (cabBookedVal === null || !Number.isFinite(cabBookedVal) || cabBookedVal <= 0) {
+        els.verifyCabBookedError.textContent = 'Enter the upfront booked fare from your cab app.';
+        els.verifyCabBookedError.hidden = false;
+        els.verifyCabBookedInput.focus();
+        return;
+      }
+      els.verifyCabBookedError.hidden = true;
+    }
+
+    els.verifyDemandedError.hidden = true;
+    aiSupplementalExplanation = '';
+    complaintManuallyEdited = false;
+
+    const patch = {
+      amountDemanded: demanded !== null && Number.isFinite(demanded) ? demanded : null,
+      meterReading:
+        st.vehicleCategory === 'auto' && meterVal !== null && Number.isFinite(meterVal) && meterVal >= 0
+          ? meterVal
+          : null,
+      additionalCharges:
+        extraChargesVal !== null && Number.isFinite(extraChargesVal) && extraChargesVal >= 0
+          ? extraChargesVal
+          : 0,
+      vehicleRegistration: els.verifyPlateInput.value.trim(),
+    };
+
+    if (st.vehicleCategory === 'cab') {
+      patch.upfrontAppFare = cabBookedVal;
+      patch.acSurchargeDemanded = Boolean(els.verifyCabAcCheckbox.checked);
+    }
+
+    const updatedState = journeyStore.updateJourney(patch);
+    const deterministicInv =
+      typeof JourneyModule.investigateJourneyDiscrepancy === 'function'
+        ? JourneyModule.investigateJourneyDiscrepancy(updatedState, tariffConfig)
+        : updatedState.investigationResult;
+    journeyStore.updateJourney({ investigationResult: deterministicInv });
+
+    navigateTo('result');
+
+    // Non-blocking agent assist enrichment if online
+    const invToken = journeyStore.nextAsyncToken('investigate');
+    try {
+      const res = await fetch('/api/agent/assist', {
+        method: 'POST',
+        headers: storageHeaders(),
+        body: JSON.stringify({
+          language: profile.preferredLanguage,
+          mode: updatedState.vehicleCategory,
+          journeyState: updatedState,
+          context: buildLegacyContextFromState(updatedState),
+          ...(profile.uid && profile.sessionToken ? { uid: profile.uid } : {}),
+        }),
+      });
+      if (!res.ok || !journeyStore.isLatestToken('investigate', invToken)) return;
+      const data = await res.json();
+      if (data.investigationResult) {
+        journeyStore.updateJourney({ investigationResult: data.investigationResult });
+      }
+      if (typeof data.reply === 'string' && data.reply.trim()) {
+        aiSupplementalExplanation = data.reply.trim();
+        renderActiveScreen();
+      } else if (typeof data.summary === 'string' && data.summary.trim()) {
+        aiSupplementalExplanation = data.summary.trim();
+        renderActiveScreen();
+      }
+    } catch {
+      // Deterministic Screen 7 result is already displayed immediately
+    }
+  });
+
+  function buildLegacyContextFromState(st) {
+    return {
+      origin: st.pickup || '',
+      destination: st.destination || '',
+      distanceKm: st.distanceKm,
+      asked: st.amountDemanded,
+      meter: st.meterReading,
+      upfrontAppFare: st.upfrontAppFare,
+      acSurchargeDemanded: Boolean(st.acSurchargeDemanded),
+      rideDateTime: st.rideDateTime,
+      zone: st.municipalZone,
+      bags: st.luggageCount || 0,
+      vehicleNumber: st.vehicleRegistration || '',
+    };
+  }
+
+  // =========================================================
+  // SCREEN 7 — LISTEN BUTTON & THREE CONTEXTUAL ACTIONS
+  // =========================================================
+  els.readResultBtn?.addEventListener('click', () => {
+    const st = journeyStore.getState();
+    const lang = profile.preferredLanguage;
+    const fs = typeof fareSummary === 'function' ? fareSummary(st, lang) : null;
+    const inv = getInvestigationSnapshot(st);
+    const spokenText = fs?.spoken || inv?.explanation || '';
+    if (spokenText && voiceController?.speakText) {
+      voiceController.setMuted?.(false);
+      voiceController.speakText(spokenText, lang);
+    }
+  });
+
+  els.actionAskAiBtn?.addEventListener('click', () => openAiChatDrawer());
+
+  els.actionPrepareComplaintBtn?.addEventListener('click', () => {
+    navigateTo('complaint');
+  });
+
+  async function persistCurrentJourney({ optInConfirmed = false } = {}) {
+    if (optInConfirmed && !profile.historyOptIn) {
+      profile.historyOptIn = true;
+      persistLocalProfile();
+    }
+
+    const st = journeyStore.getState();
+    const fareSnap = getExpectedFareSnapshot(st);
+    const inv = getInvestigationSnapshot(st);
+    const routeSummary =
+      st.pickup && st.destination
+        ? `${st.pickup} -> ${st.destination}`
+        : st.pickup || st.destination || 'Pune local trip';
+
+    const payload = {
+      vehicleType: st.vehicleCategory,
+      routeSummary,
+      distanceKm: st.distanceKm,
+      journeyDate: (st.rideDateTime || formatLocalDateTimeInput()).slice(0, 10),
+      expectedFare: fareSnap?.expectedFare ?? inv?.expectedFare ?? null,
+      meterFare: st.meterReading,
+      demandedFare: st.amountDemanded,
+      fareDifference: inv?.absoluteDifference ?? null,
+      verificationStatus: inv?.outcomeCode || 'consistent',
+      tariffVersion: '2026-09-01',
+    };
+
+    const apiRes = await callStorageProtected(() =>
+      fetch('/api/storage', {
+        method: 'POST',
+        headers: storageHeaders(),
+        body: JSON.stringify({
+          action: 'journey:save',
+          uid: profile.uid,
+          optIn: true,
+          journey: payload,
+        }),
+      }),
+    );
+
+    const record = apiRes?.journey || {
+      journeyId: `local_${Date.now().toString(36)}`,
+      ...payload,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Deduplicate locally by journeyId or routeSummary+expectedFare+demandedFare
+    const existingIdx = savedJourneys.findIndex(
+      (j) =>
+        j.journeyId === record.journeyId ||
+        (j.routeSummary === record.routeSummary &&
+          j.expectedFare === record.expectedFare &&
+          j.demandedFare === record.demandedFare &&
+          j.journeyDate === record.journeyDate),
+    );
+    if (existingIdx >= 0) {
+      savedJourneys[existingIdx] = record;
+    } else {
+      savedJourneys.unshift(record);
+    }
+    writeJsonStorage(STORAGE_KEYS.journeys, savedJourneys);
+
+    els.resultSaveToast.textContent = t(
+      profile.preferredLanguage,
+      'result.journeySaved',
+      'Journey saved to Activity.',
+    );
+    els.resultSaveToast.hidden = false;
+  }
+
+  els.actionSaveJourneyBtn?.addEventListener('click', () => {
+    if (!profile.historyOptIn) {
+      openConfirmDialog({
+        title: 'Save journey to Activity?',
+        body: 'Only coarse route names and fare amounts are saved. Raw GPS coordinates, photos, and voice audio are never stored.',
+        acceptLabel: 'Enable & save',
+        onAccept: () => persistCurrentJourney({ optInConfirmed: true }),
+      });
+    } else {
+      persistCurrentJourney({ optInConfirmed: true });
+    }
+  });
+
+  // =========================================================
+  // SCREEN 8 — RTO COMPLAINT EVENTS
+  // =========================================================
+  els.complaintVehicleInput?.addEventListener('input', () => {
+    const raw = els.complaintVehicleInput.value.trim();
+    const resolved = resolvePuneRtoJurisdiction(raw);
+    const plate = resolved.validFormat && resolved.normalizedPlate ? resolved.normalizedPlate : raw.toUpperCase();
+    journeyStore.updateJourney({ vehicleRegistration: plate });
+  });
+
+  els.complaintTextarea?.addEventListener('input', () => {
+    complaintManuallyEdited = true;
+    els.complaintResetBtn.hidden = false;
+    const whatsappPhone = tariffConfig?.rto?.whatsappNumber || '918275330101';
+    els.complaintWhatsappLink.href = `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
+      els.complaintTextarea.value,
+    )}`;
+  });
+
+  els.complaintResetBtn?.addEventListener('click', () => {
+    complaintManuallyEdited = false;
+    els.complaintResetBtn.hidden = true;
+    renderComplaintScreen();
+  });
+
+  els.complaintCopyBtn?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(els.complaintTextarea.value);
+      els.complaintFeedbackMsg.textContent = 'Complaint draft copied to clipboard.';
+      els.complaintFeedbackMsg.className = 'notice-banner notice-banner-success';
+      els.complaintFeedbackMsg.hidden = false;
+    } catch {
+      els.complaintTextarea.select();
+      els.complaintFeedbackMsg.textContent = 'Draft selected. Use Copy on your device.';
+      els.complaintFeedbackMsg.className = 'notice-banner';
+      els.complaintFeedbackMsg.hidden = false;
+    }
+  });
+
+  els.complaintWhatsappLink?.addEventListener('click', async () => {
+    if (!profile.historyOptIn) return;
+    const st = journeyStore.getState();
+    const routeSummary =
+      st.pickup && st.destination ? `${st.pickup} to ${st.destination}` : 'Pune RTO Complaint';
+    const localDraft = {
+      complaintId: `cmp_${Date.now().toString(36)}`,
+      routeSummary,
+      draftStatus: 'prepared',
+      createdAt: new Date().toISOString(),
+    };
+    savedComplaints = [localDraft, ...savedComplaints].slice(0, 25);
+    writeJsonStorage(STORAGE_KEYS.complaints, savedComplaints);
+
+    callStorageProtected(() =>
+      fetch('/api/storage', {
+        method: 'POST',
+        headers: storageHeaders(),
+        body: JSON.stringify({
+          action: 'complaint:save',
+          uid: profile.uid,
+          complaint: { draftStatus: 'prepared' },
+        }),
+      }),
     );
   });
 
-  syncExternalMapLinks();
+  els.complaintShareCardBtn?.addEventListener('click', async () => {
+    const st = journeyStore.getState();
+    const fareSnap = getExpectedFareSnapshot(st);
+    const inv = getInvestigationSnapshot(st);
+    const code = inv?.outcomeCode || 'fare_discrepancy';
+    const verdictTone =
+      code === 'consistent'
+        ? 'green'
+        : code === 'exceeds_meter' || code === 'fare_discrepancy'
+          ? 'red'
+          : 'amber';
 
-  els.presetDemoBtn.addEventListener('click', () => {
-    applyPreset({
-      distance: '6.2',
-      asked: '170',
-      hour: 14,
-      minute: 30,
-      zone: 'urban',
-      bags: 0,
-      meter: '',
-    });
-  });
-
-  els.presetNightBtn.addEventListener('click', () => {
-    applyPreset({
-      distance: '6.2',
-      asked: '155',
-      hour: 1,
-      minute: 30,
-      zone: 'urban',
-      bags: 0,
-      meter: '',
-    });
-  });
-
-  els.presetOldMeterBtn.addEventListener('click', () => {
-    applyPreset({
-      distance: '6.2',
-      asked: '124',
-      hour: 14,
-      minute: 30,
-      zone: 'urban',
-      bags: 0,
-      meter: '98',
-    });
-  });
-
-  els.clearFormBtn.addEventListener('click', () => {
-    els.distance.value = '';
-    els.asked.value = '';
-    if (els.cabUpfront) els.cabUpfront.value = '';
-    if (els.cabAcCheckbox) els.cabAcCheckbox.checked = false;
-    if (els.cabOffappCheckbox) els.cabOffappCheckbox.checked = false;
-    els.datetime.value = formatDateTimeLocal(new Date());
-    els.zoneUrban.checked = true;
-    els.bags.value = '0';
-    els.meter.value = '';
-    els.vehicle.value = '';
-    els.route.value = '';
-    els.pickup.value = '';
-    els.drop.value = '';
-    pickupCoords = null;
-    dropCoords = null;
-    latestRouteBand = null;
-    setPinMode('pickup');
-    updateMapMarkers();
-    els.routeStatus.textContent =
-      'Search a location above or tap the map to drop Pickup & Drop pins (drag pins to adjust).';
-    els.routeStatus.className = 'route-status';
-    syncExternalMapLinks();
-    setFieldError(els.distance, els.distanceError, '');
-    setFieldError(els.asked, els.askedError, '');
-    setFieldError(els.meter, els.meterError, '');
-    setFieldError(els.cabUpfront, els.cabUpfrontError, '');
-    if (els.agentFindingsCard) els.agentFindingsCard.hidden = true;
-    if (els.agentErrorBanner) els.agentErrorBanner.hidden = true;
-    complaintEditedManually = false;
-    els.resetComplaintBtn.hidden = true;
-    render();
-    els.distance.focus();
-  });
-
-  els.complaintText.addEventListener('input', () => {
-    complaintEditedManually = true;
-    els.resetComplaintBtn.hidden = false;
-    const whatsappBase = `https://wa.me/${tariffConfig.rto?.whatsappNumber || '918275330101'}?text=`;
-    els.whatsappLink.href = whatsappEditedUrl(whatsappBase, els.complaintText.value);
-  });
-
-  els.resetComplaintBtn.addEventListener('click', () => {
-    complaintEditedManually = false;
-    els.resetComplaintBtn.hidden = true;
-    render();
-  });
-
-  els.copyComplaintBtn.addEventListener('click', async () => {
+    els.complaintShareCardBtn.disabled = true;
     try {
-      await navigator.clipboard.writeText(els.complaintText.value);
-      els.copyStatus.textContent = 'Copied to clipboard!';
-      setTimeout(() => {
-        els.copyStatus.textContent = '';
-      }, 3000);
-    } catch {
-      els.complaintText.select();
-      els.copyStatus.textContent = 'Selected text — press Ctrl/Cmd+C to copy.';
-    }
-  });
-
-  // Meter photo OCR flow (click/camera + drag-and-drop)
-  function resetPhotoUi() {
-    els.photoInput.value = '';
-    els.ocrPreviewCard.hidden = true;
-    els.ocrPreviewImg.removeAttribute('src');
-    els.clearPhotoBtn.hidden = true;
-    els.ocrLoading.hidden = true;
-    els.ocrResult.hidden = true;
-    els.ocrError.hidden = true;
-  }
-
-  async function processMeterFile(file) {
-    if (!file) return;
-
-    els.ocrPreviewCard.hidden = false;
-    els.clearPhotoBtn.hidden = false;
-    els.ocrLoading.hidden = false;
-    els.ocrResult.hidden = true;
-    els.ocrError.hidden = true;
-
-    try {
-      const prepared = await prepareImageForUpload(file);
-      els.ocrPreviewImg.src = prepared.previewUrl;
-
-      const response = await fetch('/api/ocr-meter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: prepared.base64,
-          mimeType: prepared.mimeType,
-        }),
+      const model = buildEvidenceCardModel({
+        route:
+          st.pickup && st.destination
+            ? `${st.pickup} to ${st.destination}`
+            : 'Pune / PCMC Journey',
+        vehicleNumber: st.vehicleRegistration || '',
+        distanceKm: st.distanceKm,
+        tariffFare: fareSnap?.expectedFare ?? inv?.expectedFare,
+        fairLimit: fareSnap?.fairLimitWithDetour ?? fareSnap?.expectedFare,
+        asked: st.amountDemanded,
+        verdictLabel: inv?.outcomeLabel || 'Fare Verification',
+        verdictTone,
+        meterText: st.meterReading !== null ? `₹${st.meterReading}` : 'Not recorded',
+        timestamp: st.rideDateTime,
       });
 
-      const data = await response.json();
-      els.ocrLoading.hidden = true;
-
-      if (!response.ok) {
-        els.ocrError.textContent =
-          data.error || 'Could not scan meter photo. Please type the fare manually.';
-        els.ocrError.hidden = false;
-        return;
-      }
-
-      els.ocrResult.hidden = false;
-      const conf = ['high', 'medium', 'low'].includes(data.confidence) ? data.confidence : 'low';
-      els.ocrConfidencePill.className = `confidence-pill confidence-${conf}`;
-      els.ocrConfidencePill.textContent = `${conf} confidence`;
-
-      if (typeof data.fare === 'number') {
-        els.ocrResultHeading.textContent = `Detected meter fare: ₹${data.fare}`;
-        els.meter.value = String(data.fare);
-        setFieldError(els.meter, els.meterError, '');
-        render();
-      } else {
-        els.ocrResultHeading.textContent = 'Unreadable meter photo';
-      }
-      els.ocrResultNote.textContent = data.note || '';
-    } catch (err) {
-      els.ocrLoading.hidden = true;
-      els.ocrError.textContent =
-        err.message || 'Meter scan failed. Please enter the meter fare manually.';
-      els.ocrError.hidden = false;
-    }
-  }
-
-  els.clearPhotoBtn.addEventListener('click', resetPhotoUi);
-
-  els.trySampleMeterBtn?.addEventListener('click', async () => {
-    try {
-      const healthRes = await fetch('/api/health');
-      const health = healthRes.ok ? await healthRes.json() : { ocrConfigured: false };
-      if (health.ocrConfigured) {
-        const imgRes = await fetch('/images/digital-meter-sample.jpg');
-        const blob = await imgRes.blob();
-        const file = new File([blob], 'digital-meter-sample.jpg', { type: 'image/jpeg' });
-        await processMeterFile(file);
-        return;
-      }
+      const outcome = await shareOrDownloadEvidenceCard(model, els.complaintTextarea.value || '');
+      els.complaintFeedbackMsg.className = 'notice-banner notice-banner-success';
+      els.complaintFeedbackMsg.textContent =
+        outcome.method === 'web-share'
+          ? 'Evidence card shared.'
+          : 'Downloaded metercheck-evidence.png. Attach it in WhatsApp if needed.';
+      els.complaintFeedbackMsg.hidden = false;
     } catch {
-      // Fallback cleanly to visual sample preview when OCR key isn't configured
-    }
-
-    els.ocrPreviewCard.hidden = false;
-    els.clearPhotoBtn.hidden = false;
-    els.ocrLoading.hidden = true;
-    els.ocrError.hidden = true;
-    els.ocrResult.hidden = false;
-    els.ocrPreviewImg.src = '/images/digital-meter-sample.jpg';
-    els.ocrConfidencePill.className = 'confidence-pill confidence-high';
-    els.ocrConfidencePill.textContent = 'sample';
-    els.ocrResultHeading.textContent = 'Sample meter photo: ₹124';
-    els.ocrResultNote.textContent =
-      'Red LED meter reads 124.00 (matches 6.2 km tariff). Upload your own photo for Gemini OCR.';
-    els.meter.value = '124';
-    setFieldError(els.meter, els.meterError, '');
-    render();
-  });
-
-  els.photoInput.addEventListener('change', () => {
-    const file = els.photoInput.files?.[0];
-    if (file) processMeterFile(file);
-  });
-
-  ['dragenter', 'dragover'].forEach((evt) => {
-    els.ocrDropzone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      els.ocrDropzone.classList.add('is-dragover');
-    });
-  });
-
-  ['dragleave', 'drop'].forEach((evt) => {
-    els.ocrDropzone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      els.ocrDropzone.classList.remove('is-dragover');
-    });
-  });
-
-  els.ocrDropzone.addEventListener('drop', (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      processMeterFile(file);
+      els.complaintFeedbackMsg.className = 'notice-banner notice-banner-warning';
+      els.complaintFeedbackMsg.textContent =
+        'Unable to export evidence image on this browser. Use Copy text or Open in WhatsApp.';
+      els.complaintFeedbackMsg.hidden = false;
+    } finally {
+      els.complaintShareCardBtn.disabled = false;
     }
   });
 
-  // Vehicle Number Plate OCR flow (`POST /api/ocr-plate`)
-  function resetPlateUi() {
-    if (!els.platePhotoInput) return;
-    els.platePhotoInput.value = '';
-    els.platePreviewCard.hidden = true;
-    els.platePreviewImg.removeAttribute('src');
-    els.clearPlateBtn.hidden = true;
-    els.plateOcrLoading.hidden = true;
-    els.plateOcrResult.hidden = true;
-    els.plateOcrError.hidden = true;
-    if (els.plateRtoBadge) els.plateRtoBadge.hidden = true;
+  // =========================================================
+  // ACTIVITY & PROFILE TAB EVENTS
+  // =========================================================
+  function loadSavedJourneyIntoFlow(item) {
+    const parts = String(item.routeSummary || '').split(/\s*(?:->|to)\s*/i);
+    const pickup = parts[0] || '';
+    const destination = parts[1] || '';
+    aiSupplementalExplanation = '';
+    complaintManuallyEdited = false;
+
+    journeyStore.updateJourney({
+      pickup,
+      destination,
+      distanceKm: item.distanceKm ?? null,
+      vehicleCategory: item.vehicleType === 'cab' ? 'cab' : 'auto',
+      meterReading: item.meterFare ?? null,
+      amountDemanded: item.demandedFare ?? null,
+      upfrontAppFare: item.vehicleType === 'cab' ? item.expectedFare ?? null : null,
+    });
+
+    if (item.demandedFare !== null && item.demandedFare !== undefined) {
+      navigateTo('result');
+    } else if (item.distanceKm) {
+      navigateTo('expected-fare');
+    } else {
+      navigateTo('locations');
+    }
   }
 
-  async function processPlateFile(file) {
-    if (!file || !els.platePreviewCard) return;
+  async function deleteSingleJourney(journeyId) {
+    savedJourneys = savedJourneys.filter((j) => j.journeyId !== journeyId);
+    writeJsonStorage(STORAGE_KEYS.journeys, savedJourneys);
+    renderActivityScreen();
 
-    els.platePreviewCard.hidden = false;
-    els.clearPlateBtn.hidden = false;
-    els.plateOcrLoading.hidden = false;
-    els.plateOcrResult.hidden = true;
-    els.plateOcrError.hidden = true;
+    if (journeyId && !String(journeyId).startsWith('local_')) {
+      await callStorageProtected(() =>
+        fetch(
+          `/api/storage?uid=${encodeURIComponent(profile.uid)}&journeyId=${encodeURIComponent(journeyId)}`,
+          { method: 'DELETE', headers: storageHeaders() },
+        ),
+      );
+    }
+  }
 
+  els.activityStartBtn?.addEventListener('click', () => navigateTo('locations'));
+
+  els.activityClearAllBtn?.addEventListener('click', () => {
+    openConfirmDialog({
+      title: 'Clear saved history?',
+      body: 'This permanently deletes your saved journeys and prepared complaint drafts.',
+      acceptLabel: 'Clear history',
+      onAccept: async () => {
+        savedJourneys = [];
+        savedComplaints = [];
+        writeJsonStorage(STORAGE_KEYS.journeys, []);
+        writeJsonStorage(STORAGE_KEYS.complaints, []);
+        renderActivityScreen();
+
+        await callStorageProtected(() =>
+          fetch(`/api/storage?uid=${encodeURIComponent(profile.uid)}&all=true`, {
+            method: 'DELETE',
+            headers: storageHeaders(),
+          }),
+        );
+      },
+    });
+  });
+
+  els.profileLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: true });
+    });
+  });
+
+  els.profileSaveBtn?.addEventListener('click', async () => {
+    profile.displayName = els.profileNameInput.value.trim();
+    profile.isGuest = !profile.displayName;
+    profile.historyOptIn = Boolean(els.profileOptinCheckbox.checked);
+    await pushProfileUpdate();
+
+    els.profileSaveStatus.textContent = 'Preferences saved.';
+    els.profileSaveStatus.hidden = false;
+    setTimeout(() => {
+      els.profileSaveStatus.hidden = true;
+    }, 2500);
+  });
+
+  els.profileOptinCheckbox?.addEventListener('change', () => {
+    profile.historyOptIn = Boolean(els.profileOptinCheckbox.checked);
+    pushProfileUpdate();
+  });
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (currentScreen === 'profile') renderProfileScreen();
+  });
+
+  els.profileInstallBtn?.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
     try {
-      const prepared = await prepareImageForUpload(file);
-      els.platePreviewImg.src = prepared.previewUrl;
+      await deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+    } catch {
+      // User dismissed prompt
+    } finally {
+      deferredInstallPrompt = null;
+      els.profileInstallWrap.hidden = true;
+    }
+  });
 
-      const response = await fetch('/api/ocr-plate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: prepared.base64,
-          mimeType: prepared.mimeType,
-        }),
-      });
+  // Connectivity indicator
+  const syncOnlineIndicator = () => {
+    els.offlineStatusPill.hidden = navigator.onLine !== false;
+  };
+  window.addEventListener('online', syncOnlineIndicator);
+  window.addEventListener('offline', syncOnlineIndicator);
+  syncOnlineIndicator();
 
-      const data = await response.json();
-      els.plateOcrLoading.hidden = true;
+  // =========================================================
+  // VOICE MODE OVERLAY (12-Bar Real Waveform + All 10 States)
+  // =========================================================
+  function resetWaveformBars() {
+    els.voiceBars.forEach((bar) => {
+      bar.style.height = '6px';
+    });
+  }
 
-      if (!response.ok) {
-        els.plateOcrError.textContent =
-          data.error || 'Could not scan number plate photo. Please type the vehicle number manually.';
-        els.plateOcrError.hidden = false;
-        return;
-      }
+  function applyAgentOrVoicePayloadToJourney(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    let changed = false;
 
-      els.plateOcrResult.hidden = false;
-      const conf = ['high', 'medium', 'low'].includes(data.confidence) ? data.confidence : 'low';
-      els.plateConfidencePill.className = `confidence-pill confidence-${conf}`;
-      els.plateConfidencePill.textContent = `${conf} confidence`;
-
-      if (typeof data.plate === 'string' && data.plate.length > 0) {
-        els.plateOcrHeading.textContent = `Detected plate: ${data.plate}`;
-        els.vehicle.value = data.plate;
-        if (els.plateRtoBadge && data.rtoCode) {
-          els.plateRtoBadge.textContent = data.isPuneRegion
-            ? `${data.rtoCode} • Pune/PCMC`
-            : data.rtoCode;
-          els.plateRtoBadge.hidden = false;
+    if (payload.journeyState && typeof payload.journeyState === 'object') {
+      const js = payload.journeyState;
+      const patch = {};
+      for (const k of [
+        'pickup',
+        'destination',
+        'pickupCoords',
+        'destinationCoords',
+        'distanceKm',
+        'durationMinutes',
+        'durationText',
+        'encodedPolyline',
+        'routeBand',
+        'rideDateTime',
+        'vehicleCategory',
+        'municipalZone',
+        'luggageCount',
+        'meterReading',
+        'amountDemanded',
+        'upfrontAppFare',
+        'additionalCharges',
+        'acSurchargeDemanded',
+        'vehicleRegistration',
+      ]) {
+        if (js[k] !== undefined && js[k] !== null && js[k] !== '') {
+          patch[k] = js[k];
+          changed = true;
         }
-        render();
-      } else {
-        els.plateOcrHeading.textContent = 'Unreadable number plate';
-        if (els.plateRtoBadge) els.plateRtoBadge.hidden = true;
       }
-      els.plateOcrNote.textContent = data.note || '';
-    } catch (err) {
-      els.plateOcrLoading.hidden = true;
-      els.plateOcrError.textContent =
-        err.message || 'Plate scan failed. Please enter the vehicle number manually.';
-      els.plateOcrError.hidden = false;
+      if (changed) journeyStore.updateJourney(patch);
+    }
+
+    const assist = payload.assistResult || payload;
+    const ext = assist?.extractedParams;
+    if (ext && typeof ext === 'object') {
+      const patch = {};
+      if (ext.origin) patch.pickup = ext.origin;
+      if (ext.destination) patch.destination = ext.destination;
+      if (typeof ext.distanceKm === 'number' && ext.distanceKm > 0) patch.distanceKm = ext.distanceKm;
+      if (typeof ext.asked === 'number' && ext.asked >= 0) patch.amountDemanded = ext.asked;
+      if (typeof ext.meter === 'number' && ext.meter >= 0) patch.meterReading = ext.meter;
+      if (typeof ext.upfrontAppFare === 'number' && ext.upfrontAppFare > 0) {
+        patch.upfrontAppFare = ext.upfrontAppFare;
+      }
+      if (ext.zone === 'rural' || ext.zone === 'urban') patch.municipalZone = ext.zone;
+      if (typeof ext.bags === 'number') patch.luggageCount = ext.bags;
+      if (ext.rideDateTime) patch.rideDateTime = ext.rideDateTime;
+      if (ext.vehicleNumber) patch.vehicleRegistration = ext.vehicleNumber;
+      if (assist.mode === 'cab' || assist.mode === 'auto') patch.vehicleCategory = assist.mode;
+
+      if (Object.keys(patch).length > 0) {
+        journeyStore.updateJourney(patch);
+        changed = true;
+      }
+    }
+
+    syncMapFromState({ fit: true });
+    return changed;
+  }
+
+  function renderVoiceExtractedCard() {
+    const st = journeyStore.getState();
+    const parts = [];
+    if (st.pickup || st.destination) {
+      parts.push(`${st.pickup || 'Pickup'} to ${st.destination || 'Destination'}`);
+    }
+    if (st.distanceKm) parts.push(`${st.distanceKm} km`);
+    const exp = getExpectedFareSnapshot(st)?.expectedFare;
+    if (exp !== null && exp !== undefined) parts.push(`Expected ₹${exp}`);
+    if (st.amountDemanded !== null) parts.push(`Demanded ₹${st.amountDemanded}`);
+
+    if (parts.length > 0) {
+      els.voiceExtractedSummary.textContent = parts.join(' · ');
+      els.voiceExtractedCard.hidden = false;
+      els.voiceConfirmJourneyBtn.hidden = false;
+    } else {
+      els.voiceExtractedCard.hidden = true;
+      els.voiceConfirmJourneyBtn.hidden = true;
     }
   }
 
-  els.clearPlateBtn?.addEventListener('click', resetPlateUi);
-  els.platePhotoInput?.addEventListener('change', () => {
-    const file = els.platePhotoInput.files?.[0];
-    if (file) processPlateFile(file);
-  });
+  const voiceController =
+    typeof VoiceModule.createVoiceController === 'function'
+      ? VoiceModule.createVoiceController({
+          getLanguage: () => profile.preferredLanguage,
+          getMode: () => journeyStore.getState().vehicleCategory,
+          getContext: () => buildLegacyContextFromState(journeyStore.getState()),
+          getJourneyState: () => journeyStore.getState(),
+          maxClientRetries: 1,
+          onStateChange: (state) => {
+            const lang = profile.preferredLanguage;
+            const fallbackLabel = VOICE_STATE_FALLBACK_LABELS[state] || 'Idle';
+            els.voiceStatePill.textContent = t(lang, `voice.state.${state}`, fallbackLabel);
 
-  if (els.plateDropzone) {
-    ['dragenter', 'dragover'].forEach((evt) => {
-      els.plateDropzone.addEventListener(evt, (e) => {
-        e.preventDefault();
-        els.plateDropzone.classList.add('is-dragover');
-      });
-    });
+            const isError = state === 'error';
+            const isActive = state === 'listening' || state === 'speaking';
+            els.voiceStatePill.className = isError
+              ? 'status-pill status-pill-error'
+              : isActive
+                ? 'status-pill status-pill-success'
+                : 'status-pill status-pill-neutral';
 
-    ['dragleave', 'drop'].forEach((evt) => {
-      els.plateDropzone.addEventListener(evt, (e) => {
-        e.preventDefault();
-        els.plateDropzone.classList.remove('is-dragover');
-      });
-    });
+            els.voiceRetryBtn.hidden = !isError;
 
-    els.plateDropzone.addEventListener('drop', (e) => {
-      const file = e.dataTransfer?.files?.[0];
-      if (file && file.type.startsWith('image/')) {
-        processPlateFile(file);
-      }
-    });
+            if (state === 'listening') {
+              els.voicePrimaryMicLabel.textContent = 'Finish speaking';
+            } else if (state === 'processing' || state === 'connecting') {
+              els.voicePrimaryMicLabel.textContent = t(lang, 'voice.state.processing', 'Processing');
+            } else {
+              els.voicePrimaryMicLabel.textContent = 'Tap to speak';
+            }
+
+            if (state !== 'listening' && state !== 'speaking') {
+              resetWaveformBars();
+            }
+          },
+          onAudioLevel: ({ bars }) => {
+            if (!Array.isArray(bars)) return;
+            els.voiceBars.forEach((barEl, idx) => {
+              const norm = Math.max(0, Math.min(1, Number(bars[idx] || 0)));
+              const px = Math.round(6 + norm * 40);
+              barEl.style.height = `${px}px`;
+            });
+          },
+          onTranscript: (text) => {
+            if (text) {
+              els.voiceUserTranscript.textContent = text;
+            }
+          },
+          onVoiceResult: (data) => {
+            els.voiceErrorMsg.hidden = true;
+            if (data?.language && data.language !== profile.preferredLanguage) {
+              setPreferredLanguage(data.language, { persist: true });
+            }
+            const replyText =
+              data?.spokenReply || data?.assistResult?.reply || data?.assistResult?.summary || '';
+            if (replyText) {
+              els.voiceAssistantReply.textContent = replyText;
+              els.voiceAssistantReply.hidden = false;
+            }
+            applyAgentOrVoicePayloadToJourney(data);
+            renderVoiceExtractedCard();
+          },
+          onError: (err) => {
+            resetWaveformBars();
+            els.voiceErrorMsg.textContent =
+              err?.message || 'Microphone unavailable. You can switch to text below.';
+            els.voiceErrorMsg.hidden = false;
+          },
+        })
+      : null;
+
+  function openVoiceOverlay() {
+    els.voiceOverlay.hidden = false;
+    els.voiceErrorMsg.hidden = true;
+    resetWaveformBars();
+    renderVoiceExtractedCard();
+    els.voicePrimaryMicBtn.focus();
   }
 
-  // Apply initial language & render
-  setLanguage(currentLang);
+  function closeVoiceOverlay() {
+    voiceController?.closeSession?.();
+    voiceController?.stopListening?.({ cancel: true });
+    voiceController?.stopSpeaking?.();
+    resetWaveformBars();
+    els.voiceOverlay.hidden = true;
+  }
+
+  els.voiceCloseBtn?.addEventListener('click', closeVoiceOverlay);
+
+  els.voiceLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setPreferredLanguage(btn.dataset.lang || 'en', { persist: true });
+    });
+  });
+
+  els.voicePrimaryMicBtn?.addEventListener('click', () => {
+    if (!voiceController) return;
+    els.voiceErrorMsg.hidden = true;
+    const st = voiceController.getState();
+    if (st === 'listening') {
+      voiceController.stopListening({ cancel: false });
+    } else {
+      voiceController.startListening();
+    }
+  });
+
+  els.voiceStopActionBtn?.addEventListener('click', () => {
+    if (!voiceController) return;
+    voiceController.stopListening({ cancel: true });
+    voiceController.stopSpeaking();
+    resetWaveformBars();
+  });
+
+  els.voiceRetryBtn?.addEventListener('click', () => {
+    els.voiceErrorMsg.hidden = true;
+    voiceController?.retry?.();
+  });
+
+  els.voiceMuteBtn?.addEventListener('click', () => {
+    if (!voiceController) return;
+    const nextMuted = !voiceController.isMuted();
+    voiceController.setMuted(nextMuted);
+    els.voiceMuteBtn.setAttribute('aria-pressed', String(nextMuted));
+    els.voiceMuteLabel.textContent = nextMuted
+      ? t(profile.preferredLanguage, 'voice.unmute', 'Unmute')
+      : t(profile.preferredLanguage, 'voice.mute', 'Mute');
+  });
+
+  els.voiceSwitchTextBtn?.addEventListener('click', () => {
+    els.voiceTextForm.hidden = !els.voiceTextForm.hidden;
+    if (!els.voiceTextForm.hidden) {
+      els.voiceTextInput.focus();
+    }
+  });
+
+  async function handleVoiceTextSubmit(e) {
+    e?.preventDefault();
+    const text = els.voiceTextInput.value.trim();
+    if (!text || !voiceController?.submitText) return;
+    els.voiceTextInput.value = '';
+    els.voiceUserTranscript.textContent = text;
+    await voiceController.submitText(text);
+  }
+
+  els.voiceTextForm?.addEventListener('submit', handleVoiceTextSubmit);
+  els.voiceTextSendBtn?.addEventListener('click', handleVoiceTextSubmit);
+
+  els.voiceConfirmJourneyBtn?.addEventListener('click', async () => {
+    voiceController?.confirmDetails?.();
+    closeVoiceOverlay();
+
+    const st = journeyStore.getState();
+    if (st.pickup && st.destination && !st.distanceKm) {
+      await fetchRouteForCurrentLocations({ navigateOnSuccess: false });
+    }
+    const refreshed = journeyStore.getState();
+    if (refreshed.amountDemanded !== null) {
+      navigateTo('result');
+    } else if (refreshed.distanceKm || refreshed.vehicleCategory === 'cab') {
+      navigateTo('expected-fare');
+    } else {
+      navigateTo('locations');
+    }
+  });
+
+  // =========================================================
+  // MULTI-TURN AI CHAT DRAWER ("Ask MeterCheck AI")
+  // =========================================================
+  function appendChatBubble(role, text) {
+    if (!text) return;
+    const div = document.createElement('div');
+    div.className = `chat-bubble ${role === 'user' ? 'chat-bubble-user' : 'chat-bubble-assistant'}`;
+    div.textContent = text;
+    els.aiChatMessages.appendChild(div);
+    els.aiChatMessages.scrollTop = els.aiChatMessages.scrollHeight;
+  }
+
+  function openAiChatDrawer() {
+    els.aiChatDrawer.hidden = false;
+    els.aiDrawerUndoBtn.hidden = !journeyStore.canUndo();
+    if (els.aiChatMessages.children.length === 0) {
+      const inv = getInvestigationSnapshot();
+      appendChatBubble(
+        'assistant',
+        inv?.explanation ||
+          'Ask about Pune & PCMC RTO rules, night windows, luggage charges, or adjust any detail of your journey.',
+      );
+    }
+    els.aiChatInput.focus();
+  }
+
+  function closeAiChatDrawer() {
+    els.aiChatDrawer.hidden = true;
+  }
+
+  els.aiDrawerCloseBtn?.addEventListener('click', closeAiChatDrawer);
+
+  els.aiDrawerUndoBtn?.addEventListener('click', () => {
+    journeyStore.undo();
+    appendChatBubble('assistant', 'Reverted the last journey change.');
+    els.aiDrawerUndoBtn.hidden = !journeyStore.canUndo();
+  });
+
+  els.aiChatForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const query = els.aiChatInput.value.trim();
+    if (!query) return;
+
+    els.aiChatInput.value = '';
+    appendChatBubble('user', query);
+    els.aiChatSendBtn.disabled = true;
+
+    const chatToken = journeyStore.nextAsyncToken('chat');
+    try {
+      const st = journeyStore.getState();
+      const res = await fetch('/api/agent/assist', {
+        method: 'POST',
+        headers: storageHeaders(),
+        body: JSON.stringify({
+          query,
+          language: profile.preferredLanguage,
+          mode: st.vehicleCategory,
+          journeyState: st,
+          context: buildLegacyContextFromState(st),
+          ...(profile.uid && profile.sessionToken ? { uid: profile.uid } : {}),
+        }),
+      });
+      if (!journeyStore.isLatestToken('chat', chatToken)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        appendChatBubble(
+          'assistant',
+          data.error || 'Unable to reach MeterCheck AI right now. Deterministic fare summary remains active.',
+        );
+        return;
+      }
+
+      applyAgentOrVoicePayloadToJourney(data);
+      const reply = data.reply || data.summary || 'Updated journey details.';
+      appendChatBubble('assistant', reply);
+    } catch {
+      appendChatBubble(
+        'assistant',
+        'Network unavailable. Your local Pune RTO fare calculation remains active.',
+      );
+    } finally {
+      els.aiChatSendBtn.disabled = false;
+    }
+  });
+
+  // Escape key closes active modal/drawer cleanly
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!els.confirmDialog.hidden) closeConfirmDialog();
+    else if (!els.voiceOverlay.hidden) closeVoiceOverlay();
+    else if (!els.aiChatDrawer.hidden) closeAiChatDrawer();
+  });
+
+  window.addEventListener('resize', () => mapView.resize());
+
+  // =========================================================
+  // INITIAL BOOT SEQUENCE (Studio Landing, ?source=pwa, Returning User -> Screen 2)
+  // =========================================================
+  setPreferredLanguage(profile.preferredLanguage, { persist: false });
+
+  const searchParams = new URLSearchParams(window.location.search || '');
+  const isPwaLaunch =
+    searchParams.get('source') === 'pwa' ||
+    Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches);
+  const forceLanding = searchParams.get('landing') === '1';
+
+  if (profile.onboarded && !forceLanding) {
+    navigateTo('home');
+    syncFromRemoteStorage();
+  } else if (isPwaLaunch && !forceLanding) {
+    navigateTo('welcome');
+    els.welcomeSplash.hidden = false;
+    els.welcomeOnboarding.hidden = true;
+    const reducedMotion = Boolean(
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+    );
+    const splashDurationMs = reducedMotion ? 0 : 900;
+    if (splashDurationMs === 0) {
+      showOnboardingForm('home');
+    } else {
+      setTimeout(() => {
+        if (currentScreen === 'welcome' && !profile.onboarded) {
+          showOnboardingForm('home');
+        }
+      }, splashDurationMs);
+    }
+  } else {
+    navigateTo('welcome');
+    els.welcomeSplash.hidden = false;
+    els.welcomeOnboarding.hidden = true;
+  }
 }
 
-init();
+initApp();
