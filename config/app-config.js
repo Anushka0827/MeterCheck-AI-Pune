@@ -15,7 +15,7 @@ export const LANGUAGE_METADATA = Object.freeze({
 });
 
 export const VERIFIED_GEMINI_MODELS = Object.freeze({
-  flash: 'gemini-2.5-flash',
+  flash: 'gemini-3.5-flash-lite',
   tts: 'gemini-2.5-flash-preview-tts',
   liveNativeAudio: 'gemini-2.5-flash-native-audio-preview-12-2025',
 });
@@ -211,10 +211,11 @@ export function loadAppConfig(env = process.env) {
     }),
 
     firestore: Object.freeze({
-      projectId: String(
-        env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || 'your-gcp-project',
-      ).trim(),
-      databaseId: String(env.FIRESTORE_DATABASE_ID || '(default)').trim(),
+      projectId:
+        String(
+          env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || env.GCP_PROJECT_ID || '',
+        ).trim() || 'gdp-event-hnkgpp',
+      databaseId: String(env.FIRESTORE_DATABASE_ID || '').trim() || '(default)',
     }),
 
     credentialsConfigured: Object.freeze({

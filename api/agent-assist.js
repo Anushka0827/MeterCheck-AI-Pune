@@ -10,6 +10,7 @@ import { investigateFareDispute } from '../lib/fare-agent.js';
 import { getClientIp, parseJsonBody, sendJson } from '../lib/http-helpers.js';
 import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
 import { SlidingWindowRateLimiter } from '../lib/rate-limiter.js';
+import { defaultStorageRepo, extractSessionTokenHeader } from './storage.js';
 
 const defaultAgentRateLimiter = new SlidingWindowRateLimiter({
   windowMs: defaultAppConfig.limits.rateLimits.agent.windowMs,
@@ -75,7 +76,8 @@ export function createAgentAssistHandler({
   mapsApiKey = getServerCredentials().googleMapsApiKey,
   model = defaultAppConfig.gemini.agentModel,
   fetchFn = fetch,
-  getSavedJourneysFn = null,
+  getSavedJourneysFn = (uid, opts) => defaultStorageRepo.listJourneys(uid, opts?.limit || 25),
+  verifySessionFn = null,
   rateLimiter = defaultAgentRateLimiter,
   logger = defaultLogger,
   maxBodyBytes = defaultAppConfig.limits.maxJsonBodyBytes,
@@ -163,13 +165,23 @@ export function createAgentAssistHandler({
     }
 
     try {
+      let resolvedUid = body.uid;
+      if (typeof verifySessionFn === 'function') {
+        const tokenHeader = extractSessionTokenHeader(req);
+        if (body.uid && tokenHeader) {
+          resolvedUid = verifySessionFn(tokenHeader, body.uid).uid;
+        } else {
+          resolvedUid = null;
+        }
+      }
+
       const result = await investigateFareDispute({
         query: body.query,
         language: body.language,
         mode: body.mode,
         journeyState: body.journeyState,
         context: body.context,
-        uid: body.uid,
+        uid: resolvedUid,
         apiKey,
         mapsApiKey,
         model,
@@ -198,6 +210,8 @@ export function createAgentAssistHandler({
       const rawStatus = Number(err?.statusCode) || (err instanceof RangeError ? 400 : 502);
       const statusCode =
         rawStatus === 400 ||
+        rawStatus === 401 ||
+        rawStatus === 403 ||
         rawStatus === 413 ||
         rawStatus === 429 ||
         rawStatus === 502 ||
@@ -228,5 +242,7 @@ export function createAgentAssistHandler({
 }
 
 export default function handler(req, res) {
-  return createAgentAssistHandler()(req, res);
+  return createAgentAssistHandler({
+    verifySessionFn: (token, uid) => defaultStorageRepo.verifySessionOwnership(token, uid),
+  })(req, res);
 }

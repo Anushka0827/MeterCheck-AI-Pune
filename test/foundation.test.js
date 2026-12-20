@@ -58,17 +58,17 @@ test('loadAppConfig centralizes defaults, languages, flags, and never serializes
   assert.equal(cfg.port, 9090);
   assert.deepEqual(cfg.languages.supported, ['en', 'mr', 'hi']);
   assert.deepEqual(SUPPORTED_LANGUAGES, ['en', 'mr', 'hi']);
-  assert.equal(VERIFIED_GEMINI_MODELS.flash, 'gemini-2.5-flash');
+  assert.equal(VERIFIED_GEMINI_MODELS.flash, 'gemini-3.5-flash-lite');
   assert.equal(VERIFIED_GEMINI_MODELS.tts, 'gemini-2.5-flash-preview-tts');
   assert.equal(
     VERIFIED_GEMINI_MODELS.liveNativeAudio,
     'gemini-2.5-flash-native-audio-preview-12-2025',
   );
-  assert.equal(cfg.gemini.ocrModel, 'gemini-2.5-flash');
-  assert.equal(cfg.gemini.agentModel, 'gemini-2.5-flash');
+  assert.equal(cfg.gemini.ocrModel, 'gemini-3.5-flash-lite');
+  assert.equal(cfg.gemini.agentModel, 'gemini-3.5-flash-lite');
   assert.equal(cfg.gemini.ttsModel, 'gemini-2.5-flash-preview-tts');
   assert.equal(cfg.gemini.liveModel, VERIFIED_GEMINI_MODELS.liveNativeAudio);
-  assert.equal(cfg.firestore.projectId, 'your-gcp-project');
+  assert.equal(cfg.firestore.projectId, 'gdp-event-hnkgpp');
   assert.equal(cfg.firestore.databaseId, '(default)');
   assert.equal(
     loadAppConfig({
@@ -77,6 +77,14 @@ test('loadAppConfig centralizes defaults, languages, flags, and never serializes
       GEMINI_TTS_MODEL: 'gemini-2.5-pro-preview-tts',
     }).firestore.projectId,
     'custom-gcp-proj',
+  );
+  assert.equal(
+    loadAppConfig({ GCP_PROJECT_ID: 'custom-gcp-id-var' }).firestore.projectId,
+    'custom-gcp-id-var',
+  );
+  assert.equal(
+    loadAppConfig({ GCP_PROJECT_ID: '   ' }).firestore.projectId,
+    'gdp-event-hnkgpp',
   );
   assert.equal(
     loadAppConfig({ FIRESTORE_DATABASE_ID: 'metercheck-db' }).firestore.databaseId,

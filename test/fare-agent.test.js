@@ -245,7 +245,7 @@ test('investigateFareDispute executes multi-turn Gemini 2.5 Flash tool calling a
 
       assert.match(
         urlStr,
-        /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:generateContent/,
+        /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent/,
       );
       assert.equal(init.headers['x-goog-api-key'], 'AIzaSyTestSecretKeyForUnitTesting12345');
 

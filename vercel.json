@@ -1,0 +1,54 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/config/tariff.json",
+      "destination": "/api/config"
+    },
+    {
+      "source": "/api/storage",
+      "destination": "/api/storage"
+    },
+    {
+      "source": "/api/maps-config",
+      "destination": "/api/maps-config"
+    },
+    {
+      "source": "/api/maps/config",
+      "destination": "/api/maps-config"
+    },
+    {
+      "source": "/api/agent/assist",
+      "destination": "/api/agent-assist"
+    },
+    {
+      "source": "/api/agent/voice-session",
+      "destination": "/api/voice-session"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        { "key": "Service-Worker-Allowed", "value": "/" },
+        { "key": "Cache-Control", "value": "no-cache" }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "DENY" }
+      ]
+    }
+  ]
+}

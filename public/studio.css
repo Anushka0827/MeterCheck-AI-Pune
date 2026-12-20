@@ -121,7 +121,10 @@ body {
 #topbar-brand {
   cursor: pointer;
 }
-.app-screen:not([hidden]) {
+#welcome-splash {
+  animation: appear 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.app-screen:not([hidden]):not(#screen-welcome) {
   animation: appear 0.32s ease-out;
 }
 @keyframes appear {

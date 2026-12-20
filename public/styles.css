@@ -486,6 +486,10 @@ body {
   animation: mc-splash-enter 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+#welcome-splash {
+  animation: mc-splash-enter 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @keyframes mc-splash-enter {
   0% {
     opacity: 0;
@@ -498,7 +502,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome-splash {
+  .welcome-splash,
+  #welcome-splash {
     animation: none !important;
   }
 }

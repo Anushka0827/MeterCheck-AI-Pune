@@ -12,6 +12,7 @@ import { getClientIp, parseJsonBody, sendJson } from '../lib/http-helpers.js';
 import { defaultLogger, resolveCorrelationId, startTimer } from '../lib/logger.js';
 
 const defaultRepo = createStorageRepository();
+export const defaultStorageRepo = defaultRepo;
 
 const defaultStorageRateLimiter = new SlidingWindowRateLimiter({
   windowMs: 60_000,
@@ -34,7 +35,7 @@ function getHeaderCaseInsensitive(req, targetName) {
   return '';
 }
 
-function extractSessionTokenHeader(req) {
+export function extractSessionTokenHeader(req) {
   const auth = getHeaderCaseInsensitive(req, 'authorization').trim();
   if (auth) return auth;
   const custom = getHeaderCaseInsensitive(req, 'x-metercheck-session').trim();

@@ -421,8 +421,8 @@ test('processVoiceTurn transcribes Marathi audio via Gemini, calls injected assi
     logger: testLogger,
   });
 
-  // Verify Gemini audio request contract (uses valid gemini-2.5-flash, never invalid 3.5-flash-lite)
-  assert.ok(geminiRequestCaptured.url.includes('gemini-2.5-flash:generateContent'));
+  // Verify Gemini audio request contract (uses verified gemini-3.5-flash-lite)
+  assert.ok(geminiRequestCaptured.url.includes('gemini-3.5-flash-lite:generateContent'));
   assert.equal(geminiRequestCaptured.body.generationConfig.temperature, 0.1);
   assert.equal(geminiRequestCaptured.body.generationConfig.responseMimeType, 'application/json');
   assert.deepEqual(geminiRequestCaptured.body.contents[0].parts[1].inline_data, {
@@ -1311,4 +1311,84 @@ test('createVoiceController auto-stops on smart silence and awaits voiceschanged
   assert.equal(chosenUtteranceVoice?.lang, 'hi-IN');
   controller.destroy();
   assert.equal(controller.getState(), VOICE_STATES.ENDED);
+});
+
+test('createVoiceController settles from RECONNECTING to WAITING_CONFIRMATION when autoSpeak is false and retry() re-submits failed payload', async () => {
+  const states = [];
+  let attempts = 0;
+
+  const recoverController = createVoiceController({
+    getLanguage: () => 'en',
+    autoSpeak: false,
+    maxClientRetries: 1,
+    onStateChange: (s) => states.push(s),
+    fetchFn: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('Transient network drop');
+      }
+      return new Response(
+        JSON.stringify({
+          language: 'en',
+          bcp47: 'en-IN',
+          recognizedText: 'Kothrud to Baner',
+          spokenReply: 'Expected fare is 145 rupees.',
+          spokenAudioBase64: null,
+          assistResult: {
+            extractedDetails: { origin: 'Kothrud', destination: 'Baner' },
+            expectedFareResult: { expectedFare: 145 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  await recoverController.submitText('Kothrud to Baner');
+  assert.ok(states.includes(VOICE_STATES.RECONNECTING));
+  assert.equal(recoverController.getState(), VOICE_STATES.WAITING_CONFIRMATION);
+  recoverController.destroy();
+
+  let retryFetchCalls = 0;
+  let lastSubmittedBody = null;
+  const retryController = createVoiceController({
+    getLanguage: () => 'en',
+    autoSpeak: false,
+    maxClientRetries: 0,
+    fetchFn: async (_url, opts) => {
+      retryFetchCalls += 1;
+      lastSubmittedBody = JSON.parse(opts.body);
+      if (retryFetchCalls === 1) {
+        return new Response(JSON.stringify({ error: 'Temporary 503' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          language: 'en',
+          bcp47: 'en-IN',
+          recognizedText: 'Shivajinagar to Wakad',
+          spokenReply: 'Expected fare is 180 rupees.',
+          spokenAudioBase64: null,
+          assistResult: {
+            extractedDetails: { origin: 'Shivajinagar', destination: 'Wakad' },
+            expectedFareResult: { expectedFare: 180 },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    },
+  });
+
+  const firstRes = await retryController.submitText('Shivajinagar to Wakad');
+  assert.equal(firstRes, null);
+  assert.equal(retryController.getState(), VOICE_STATES.ERROR);
+
+  const retriedRes = await retryController.retry();
+  assert.equal(retryFetchCalls, 2);
+  assert.equal(lastSubmittedBody?.transcript, 'Shivajinagar to Wakad');
+  assert.equal(retriedRes?.assistResult?.expectedFareResult?.expectedFare, 180);
+  assert.equal(retryController.getState(), VOICE_STATES.WAITING_CONFIRMATION);
+  retryController.destroy();
 });

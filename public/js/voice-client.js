@@ -148,13 +148,24 @@ function selectBestVoice(synth, targetBcp47, langCode) {
   if (dashMatch) return dashMatch;
 
   const prefix = `${langCode.toLowerCase()}`;
-  return (
-    voices.find((v) =>
+  const langMatch = voices.find((v) =>
+    String(v.lang || '')
+      .toLowerCase()
+      .startsWith(prefix),
+  );
+  if (langMatch) return langMatch;
+
+  // Marathi Devanagari shares script phonetics with Hindi (`hi-IN`) when `mr-IN` OS voice is absent
+  if (prefix === 'mr') {
+    const hindiFallback = voices.find((v) =>
       String(v.lang || '')
         .toLowerCase()
-        .startsWith(prefix),
-    ) || null
-  );
+        .startsWith('hi'),
+    );
+    if (hindiFallback) return hindiFallback;
+  }
+
+  return null;
 }
 
 /**
@@ -292,6 +303,7 @@ export function createVoiceController({
   onVoiceResult = () => {},
   onError = () => {},
   autoSpeak = true,
+  ttsEnabled = undefined,
   awaitConfirmation = true,
   endpoint = '/api/agent/voice-session',
   fetchFn = typeof fetch === 'function' ? fetch.bind(globalThis) : null,
@@ -318,6 +330,7 @@ export function createVoiceController({
   let activeAudioEl = null;
   let cancelledByUser = false;
   let destroyed = false;
+  let lastFailedPayload = null;
 
   function emitZeroAudioLevel() {
     try {
@@ -720,6 +733,7 @@ export function createVoiceController({
       } catch (netErr) {
         attempt += 1;
         if (attempt >= maxAttempts || destroyed) {
+          lastFailedPayload = { ...requestBody };
           throw netErr;
         }
         setState(VOICE_STATES.RECONNECTING, { attempt, language: requestBody.language });
@@ -728,10 +742,12 @@ export function createVoiceController({
 
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
+      lastFailedPayload = { ...requestBody };
       const err = new Error(data?.error || `Voice session request failed (${response.status}).`);
       err.statusCode = response.status;
       throw err;
     }
+    lastFailedPayload = null;
 
     const resolvedLang = normalizeLanguage(data.language || requestBody.language);
 
@@ -762,7 +778,10 @@ export function createVoiceController({
       }
     }
 
-    if (!didSpeak && currentState === VOICE_STATES.PROCESSING) {
+    if (
+      !didSpeak &&
+      (currentState === VOICE_STATES.PROCESSING || currentState === VOICE_STATES.RECONNECTING)
+    ) {
       setState(postTurnState, { language: resolvedLang });
     }
 
@@ -829,6 +848,7 @@ export function createVoiceController({
       let lastTs = nowMs();
       let speechAccumulatedMs = 0;
       let quietSinceTs = null;
+      let peakSpeechRms = 0;
 
       const meterStep = () => {
         if (
@@ -855,8 +875,12 @@ export function createVoiceController({
 
         if (rms >= silenceThreshold) {
           speechAccumulatedMs += dt;
+          if (rms > peakSpeechRms) peakSpeechRms = rms;
           quietSinceTs = null;
-        } else if (rms < silenceThreshold * 0.75 && speechAccumulatedMs >= minSpeechDurationMs) {
+        } else if (
+          speechAccumulatedMs >= minSpeechDurationMs &&
+          rms < Math.max(silenceThreshold * 0.75, Math.min(silenceThreshold * 1.15, peakSpeechRms * 0.35))
+        ) {
           if (quietSinceTs === null) {
             quietSinceTs = currentTs;
           } else if (currentTs - quietSinceTs >= silenceDurationMs) {
@@ -973,6 +997,7 @@ export function createVoiceController({
           audioMimeType: effectiveMime,
           mode,
           context: contextSnapshot,
+          ...(typeof ttsEnabled === 'boolean' ? { tts: ttsEnabled } : {}),
           ...(journeySnapshot ? { journeyState: journeySnapshot } : {}),
         });
       } catch (err) {
@@ -1085,6 +1110,7 @@ export function createVoiceController({
           audioMimeType: null,
           mode,
           context: contextSnapshot,
+          ...(typeof ttsEnabled === 'boolean' ? { tts: ttsEnabled } : {}),
           ...(journeySnapshot ? { journeyState: journeySnapshot } : {}),
         });
       } catch (err) {
@@ -1213,6 +1239,7 @@ export function createVoiceController({
         audioMimeType: null,
         mode,
         context: contextSnapshot,
+        ...(typeof ttsEnabled === 'boolean' ? { tts: ttsEnabled } : {}),
         ...(journeySnapshot ? { journeyState: journeySnapshot } : {}),
       });
     } catch (err) {
@@ -1230,7 +1257,20 @@ export function createVoiceController({
     }
   }
 
-  function retry() {
+  async function retry() {
+    if (lastFailedPayload) {
+      const payloadToRetry = lastFailedPayload;
+      lastFailedPayload = null;
+      destroyed = false;
+      try {
+        return await submitVoicePayload(payloadToRetry);
+      } catch (err) {
+        const normalizedErr = err instanceof Error ? err : new Error(String(err));
+        setState(VOICE_STATES.ERROR, { error: normalizedErr.message });
+        onError(normalizedErr);
+        return null;
+      }
+    }
     return startListening();
   }
 

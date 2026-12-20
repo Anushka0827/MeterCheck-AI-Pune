@@ -270,3 +270,105 @@ test('Vercel serverless handlers (/api/health, /api/config, /api/ocr-meter) work
   assert.equal(ocrRes.statusCode, 200);
   assert.equal(ocrRes.json().fare, 136);
 });
+
+test('Server mounts /api/storage, /api/maps-config, /api/maps/config, health persistenceMode, and shared retrieve_saved_journeys', async () => {
+  const { server, baseUrl } = await startTestServer({ apiKey: '' });
+  try {
+    // 1. Health includes persistenceMode & mapsProvider honestly
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.mapsProvider, 'osm-osrm');
+    assert.equal(health.persistenceMode, 'memory-fallback');
+    assert.equal(health.firestoreVerified, false);
+
+    // 2. Maps config & /api/maps/config alias
+    for (const routePath of ['/api/maps-config', '/api/maps/config']) {
+      const mapsRes = await fetch(`${baseUrl}${routePath}`);
+      assert.equal(mapsRes.status, 200);
+      const mapsCfg = await mapsRes.json();
+      assert.equal(mapsCfg.provider, 'osm-fallback');
+      assert.equal(mapsCfg.browserApiKey, null);
+    }
+
+    // 3. Init two user sessions on shared storageRepo
+    const initA = await fetch(`${baseUrl}/api/storage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'session:init', displayName: 'Aarav', historyOptIn: true }),
+    });
+    assert.equal(initA.status, 200);
+    const userA = await initA.json();
+
+    const initB = await fetch(`${baseUrl}/api/storage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'session:init', isGuest: true }),
+    });
+    assert.equal(initB.status, 200);
+    const userB = await initB.json();
+
+    // 4. Save journey for User A
+    const saveRes = await fetch(`${baseUrl}/api/storage`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-MeterCheck-Session': userA.sessionToken,
+      },
+      body: JSON.stringify({
+        action: 'journey:save',
+        uid: userA.uid,
+        optIn: true,
+        journey: {
+          pickup: 'Swargate',
+          destination: 'Kothrud',
+          distanceKm: 6.8,
+          vehicleCategory: 'auto',
+          expectedFare: 136,
+          amountDemanded: 220,
+        },
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+
+    // 5. Cross-user access by User B to User A's storage & agent journeys returns 403
+    const crossGet = await fetch(`${baseUrl}/api/storage?uid=${encodeURIComponent(userA.uid)}`, {
+      headers: { 'X-MeterCheck-Session': userB.sessionToken },
+    });
+    assert.equal(crossGet.status, 403);
+
+    const crossAssist = await fetch(`${baseUrl}/api/agent/assist`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-MeterCheck-Session': userB.sessionToken,
+      },
+      body: JSON.stringify({
+        query: 'show my saved journeys',
+        uid: userA.uid,
+      }),
+    });
+    assert.equal(crossAssist.status, 403);
+
+    // 6. Authenticated User A retrieves saved journeys end-to-end via /api/agent/assist
+    const assistRes = await fetch(`${baseUrl}/api/agent/assist`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-MeterCheck-Session': userA.sessionToken,
+      },
+      body: JSON.stringify({
+        query: 'show my saved journeys',
+        uid: userA.uid,
+      }),
+    });
+    assert.equal(assistRes.status, 200);
+    const assistData = await assistRes.json();
+    assert.ok(assistData.toolsInvoked.includes('retrieve_saved_journeys'));
+    assert.equal(assistData.savedJourneys.length, 1);
+    assert.equal(assistData.savedJourneys[0].routeSummary, 'Swargate -> Kothrud');
+  } finally {
+    server.close();
+  }
+});
