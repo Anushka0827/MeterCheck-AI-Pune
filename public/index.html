@@ -1,0 +1,1392 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>MeterCheck — MeterCheck Pune &amp; PCMC Fare Verification</title>
+    <meta
+      name="description"
+      content="MeterCheck Pune &amp; PCMC: Know your auto-rickshaw and cab fare before you pay, verify driver quotes against official 1 Sep 2026 RTO tariffs, and prepare RTO complaints."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/mobile-pwa.css" />
+    <script src="/vendor/leaflet/leaflet.js" defer crossorigin=""></script>
+  <link rel="stylesheet" href="/studio.css"></head>
+  <body>
+    <a href="#main-sheet" class="skip-link visually-hidden" data-i18n="nav.skip">Skip to main content</a>
+
+    <div
+      id="app-shell"
+      class="app-layout"
+      data-active-screen="welcome"
+      data-map-mobile="hidden"
+    >
+      <!-- Interactive Google Maps / Leaflet Stage (Upper viewport on mobile route screens; Right split canvas on >= 1024px desktop) -->
+      <aside id="map-stage" class="map-stage" aria-label="Interactive Pune route map">
+        <div id="map-canvas" class="map-canvas"></div>
+
+        <div id="map-pin-banner" class="map-pin-banner" hidden>
+          <div class="map-pin-segmented" role="group" aria-label="Select pin to place on map">
+            <button
+              id="map-pin-pickup-btn"
+              type="button"
+              class="seg-pill is-active"
+              aria-pressed="true"
+              data-i18n="locations.pinPickup"
+            >Pickup pin</button>
+            <button
+              id="map-pin-dest-btn"
+              type="button"
+              class="seg-pill"
+              aria-pressed="false"
+              data-i18n="locations.pinDestination"
+            >Destination pin</button>
+          </div>
+          <button
+            id="map-pin-done-btn"
+            type="button"
+            class="btn-text-compact"
+            data-i18n="common.done"
+          >Done</button>
+        </div>
+      </aside>
+
+      <!-- Mobile Centered Frame (< 1024px) / Left Sheet Panel (>= 1024px) -->
+      <div id="sheet-stage" class="sheet-stage">
+        <!-- App Top Bar (Hidden on Screen 1 Welcome) -->
+        <header id="app-topbar" class="app-topbar" hidden>
+          <div class="topbar-left">
+            <button
+              id="topbar-back-btn"
+              type="button"
+              class="icon-btn"
+              aria-label="Go back"
+              hidden
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5" />
+                <path d="m12 19-7-7 7-7" />
+              </svg>
+            </button>
+            <div id="topbar-brand" role="button" tabindex="0" class="topbar-brand">
+              <span class="brand-dot" aria-hidden="true"></span>
+              <span class="brand-title">MeterCheck</span>
+            </div>
+          </div>
+
+          <div class="topbar-right"><button class="mode" aria-label="Switch theme" type="button">☾</button>
+            <span id="offline-status-pill" class="status-pill status-pill-neutral" role="status" hidden data-i18n="common.offline">
+              Offline
+            </span>
+            <div id="header-lang-group" class="lang-pill-group" role="group" aria-label="Language">
+              <button
+                id="lang-btn-en"
+                type="button"
+                class="lang-pill-btn is-active"
+                data-lang="en"
+                aria-pressed="true"
+              >EN</button>
+              <button
+                id="lang-btn-hi"
+                type="button"
+                class="lang-pill-btn"
+                data-lang="hi"
+                lang="hi"
+                aria-pressed="false"
+              >हिं</button>
+              <button
+                id="lang-btn-mr"
+                type="button"
+                class="lang-pill-btn"
+                data-lang="mr"
+                lang="mr"
+                aria-pressed="false"
+              >मरा</button>
+            </div>
+          </div>
+        </header>
+
+        <main id="main-sheet" class="sheet-main" tabindex="-1">
+          <!-- =========================================================
+               SCREEN 1 — WELCOME EXPERIENCE (Splash + First-Time Onboarding)
+               ========================================================= -->
+          <section id="screen-welcome" class="app-screen screen-welcome" aria-labelledby="welcome-brand-heading">
+            <!-- Minimal Splash -->
+            <div id="welcome-splash">
+<div id="welcome"></div>
+<nav class="glass" aria-label="Website">
+<a class="wordmark" href="#welcome" aria-label="MeterCheck AI home"><svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#2563eb"/><path d="M6.5 21a11.5 11.5 0 0 1 23 0" stroke="white" stroke-width="2.7" stroke-linecap="round" fill="none"/><path d="m12 21 4.5 4.5L25 15" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg><strong>MeterCheck <em>AI</em></strong></a>
+<div id="site-links"><a href="#about">About</a><a href="#build">How it’s built</a><a href="#features">Key features</a><a href="#faq">FAQ</a></div>
+<div class="utilities">
+<div class="language-switch" aria-label="Language" role="group"><button data-lang="en">EN</button><button data-lang="hi">हिं</button><button data-lang="mr">मर</button></div>
+<button class="mode" type="button" aria-label="Switch theme">☾</button>
+<button id="enter">Open app ↗</button>
+<button id="menu-toggle" aria-controls="site-links" aria-label="Menu" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h14M3 14h14"/></svg></button>
+</div>
+</nav>
+<div class="story">
+<div id="studio"><img id="auto-photo" src="/images/pune-auto-studio.jpg" width="1254" height="1254" fetchpriority="high" alt="Black and yellow Pune auto-rickshaw" /></div>
+<div class="chapters">
+<article><small>●　PUNE　 /　 PCMC</small><h1>Know your fare.<br><em>Own your ride.</em></h1><p>Check auto and cab fares in Pune and Pimpri-Chinchwad before you pay.</p>
+<div class="hero-actions"><button id="start">Check my fare ↗</button><button id="talk"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>Try voice mode</button></div><button id="sample">Try a demo journey →</button></article>
+<section class="info" id="about"><small>01　 /　 ABOUT</small><h2>Made for Pune.<br>Built for riders.</h2>
+<p>When the price changes at the end of a ride, MeterCheck helps you see the difference and decide what to ask the driver.</p>
+<blockquote>“The meter says ₹120, but the driver wants ₹150.”</blockquote>
+<p>That’s ₹30 extra. Ask what the charge covers and request a receipt.</p>
+<button id="speak">Ask by voice ↗</button></section>
+<section class="info" id="build"><small>02　 /　 HOW IT’S BUILT</small><h2>From route to receipt.</h2>
+<dl class="steps">
+<div><dt>Google Maps</dt><dd>Routes and Places find your stops and estimate driving distance.</dd></div>
+<div><dt>Fare calculator</dt><dd>Local tariff rules account for distance, time and luggage. For cabs, the comparison starts with your booking price.</dd></div>
+<div><dt>Google Gemini</dt><dd>Gemini reads meter photos, understands spoken questions and explains the calculation in your language.</dd></div>
+<div><dt>Cloud Run and Firestore</dt><dd>The app runs in Mumbai. You can opt in to save journey history and clear it whenever you choose.</dd></div>
+</dl></section>
+<section class="info" id="features"><small>03　 /　 KEY FEATURES</small><h2>What you can do.</h2>
+<ul class="features"><li><b>Plan a ride</b><span>Choose two stops and see your route on a map.</span></li>
+<li><b>Check a quote</b><span>Compare the amount requested with a meter reading or an app fare.</span></li>
+<li><b>Speak or listen</b><span>Ask in English, Hindi or Marathi and hear the answer.</span></li>
+<li><b>Scan a photo</b><span>Capture the meter or number plate and review the reading.</span></li>
+<li><b>Prepare a complaint</b><span>Review the draft and decide whether to send it.</span></li></ul>
+<button data-go="locations">Plan a journey ↗</button></section>
+<section class="info" id="faq"><div><small>04　 /　 FAQ</small><h2>Common questions</h2></div><div>
+<details open><summary>What if my app shows ₹120 and the driver asks for ₹150?</summary><p>That’s ₹30 extra. Check your final bill for tolls or other charges. If the difference is unexplained, contact support in the booking app.</p></details>
+<details><summary>How do I use voice mode?</summary><p>Choose Try voice mode, tap the microphone and allow access. Say “Hey MeterCheck, the meter shows ₹120 and the driver wants ₹150.” You can also type your question.</p></details>
+<details><summary>Is the estimate my final bill?</summary><p>No. The route, time and luggage can change the estimate. Check the meter or your final booking invoice.</p></details>
+<details><summary>Do I need a Gmail account?</summary><p>No. Enter your name on this device to personalise the app. Saving ride history is optional.</p></details>
+<details><summary>Can I install MeterCheck?</summary><p>Open the app on your phone. In Chrome choose Install app or Add to Home screen. In Safari use Share, then Add to Home Screen.</p><a href="/?source=pwa">Open the mobile app ↗</a></details>
+</div></section>
+<footer class="byline"><span>Built by solo developer <b>Anushka Ugale</b></span><a href="#welcome">Back to top ↑</a></footer>
+</div></div>
+</div>
+<form id="welcome-onboarding" class="onboarding-card" hidden>
+<div class="welcome-tools"><a href="/">MeterCheck AI</a><button class="mode" type="button" aria-label="Switch theme">☾</button></div>
+<img src="/images/pune-auto-studio.jpg" alt="" class="welcome-auto"/>
+<h1 id="welcome-brand-heading">Welcome to MeterCheck</h1>
+<label for="onboarding-name-input" id="name-label">Your name</label>
+<input id="onboarding-name-input" class="text-input" required maxlength="48" autocomplete="given-name" placeholder="Enter your name"/>
+<button id="onboarding-continue-btn" type="submit" class="btn btn-primary">Next →</button>
+</form>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 2 — PERSONALIZED HOME (Home Tab Root)
+               ========================================================= -->
+          <section id="screen-home" class="app-screen" aria-labelledby="home-headline" hidden>
+            <div class="home-hero">
+              <p id="home-greeting" class="home-greeting">Good morning</p>
+              <h1 id="home-headline" class="home-headline" data-i18n="home.whereGoing">Where are you going?</h1>
+            </div>
+
+            <!-- Primary Interactive Search Trigger -->
+            <button
+              id="home-search-trigger"
+              type="button"
+              class="search-trigger-bar"
+              aria-label="Enter destination"
+            >
+              <span class="search-trigger-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </span>
+              <span class="search-trigger-text" data-i18n="home.enterDestination">Enter destination</span>
+              <span class="search-trigger-arrow" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12h14" />
+                  <path d="m12 5 7 7-7 7" />
+                </svg>
+              </span>
+            </button>
+
+            <!-- Active In-Progress Journey Resume Card (Only shown if user started a trip) -->
+            <div id="home-resume-card" class="resume-strip" hidden>
+              <div class="resume-strip-copy">
+                <span class="eyebrow-label" data-i18n="home.activeJourney">Current journey</span>
+                <p id="home-resume-route" class="resume-route-text"></p>
+              </div>
+              <button id="home-resume-btn" type="button" class="btn btn-secondary btn-compact" data-i18n="home.resume">
+                Resume
+              </button>
+            </div>
+
+            <!-- Secondary Action Row: Voice Mode + Single Demo Trigger -->
+            <div class="home-actions-grid">
+              <button id="home-voice-btn" type="button" class="action-tile">
+                <span class="action-tile-icon" aria-hidden="true">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" y1="19" x2="12" y2="22" />
+                  </svg>
+                </span>
+                <span class="action-tile-label" data-i18n="home.tryVoice">Try voice mode</span>
+              </button>
+
+              <button id="home-demo-btn" type="button" class="action-tile">
+                <span class="action-tile-top">
+                  <span class="action-tile-icon" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="6" cy="19" r="3" />
+                      <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+                      <circle cx="18" cy="5" r="3" />
+                    </svg>
+                  </span>
+                  <span class="badge-demo" data-i18n="home.demoBadge">Demo</span>
+                </span>
+                <span class="action-tile-label" data-i18n="home.tryDemo">Try a demo journey</span>
+              </button>
+            </div>
+
+            <!-- Saved / Recent Journeys (Shown only when items exist) -->
+            <div id="home-recent-section" class="home-recent-section" hidden>
+              <div class="section-header-row">
+                <h2 class="section-label" data-i18n="home.recentJourneys">Saved journeys</h2>
+              </div>
+              <ul id="home-recent-list" class="clean-list"></ul>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 3 — PICKUP & DESTINATION
+               ========================================================= -->
+          <section id="screen-locations" class="app-screen" aria-labelledby="locations-heading" hidden>
+            <h1 id="locations-heading" class="screen-title" data-i18n="locations.heading">Plan your journey</h1>
+
+            <div class="location-box-card">
+              <div class="location-inputs-col">
+                <div class="location-input-row">
+                  <span class="marker-glyph marker-glyph-circle" aria-hidden="true"></span>
+                  <label for="pickup-input" class="visually-hidden" data-i18n="locations.pickupLabel">Pickup location</label>
+                  <input
+                    id="pickup-input"
+                    type="text"
+                    class="location-input"
+                    autocomplete="off"
+                    placeholder="Enter pickup location"
+                    data-i18n-placeholder="locations.pickupPlaceholder"
+                  />
+                  <button
+                    id="pickup-clear-btn"
+                    type="button"
+                    class="input-clear-btn"
+                    aria-label="Clear pickup location"
+                    hidden
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div class="location-divider" aria-hidden="true"></div>
+
+                <div class="location-input-row">
+                  <span class="marker-glyph marker-glyph-square" aria-hidden="true"></span>
+                  <label for="destination-input" class="visually-hidden" data-i18n="locations.destinationLabel">Destination</label>
+                  <input
+                    id="destination-input"
+                    type="text"
+                    class="location-input"
+                    autocomplete="off"
+                    placeholder="Enter destination"
+                    data-i18n-placeholder="locations.destinationPlaceholder"
+                  />
+                  <button
+                    id="destination-clear-btn"
+                    type="button"
+                    class="input-clear-btn"
+                    aria-label="Clear destination"
+                    hidden
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18" />
+                      <path d="m6 6 12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                id="swap-locations-btn"
+                type="button"
+                class="swap-icon-btn"
+                aria-label="Swap pickup and destination"
+                title="Swap pickup and destination"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m3 16 4 4 4-4" />
+                  <path d="M7 20V4" />
+                  <path d="m21 8-4-4-4 4" />
+                  <path d="M17 4v16" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="location-tools-row">
+              <button id="use-gps-btn" type="button" class="tool-pill-btn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                  <circle cx="12" cy="12" r="7" />
+                </svg>
+                <span data-i18n="locations.useCurrent">Use current location</span>
+              </button>
+
+              <button id="pin-on-map-btn" type="button" class="tool-pill-btn" aria-pressed="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+                <span data-i18n="locations.pinOnMap">Pin on map</span>
+              </button>
+            </div>
+
+            <div id="location-status-banner" class="notice-banner" role="status" aria-live="polite" hidden></div>
+
+            <div class="suggestions-block">
+              <p id="places-list-heading" class="section-label" data-i18n="locations.suggestionsHeading">Pune &amp; PCMC locations</p>
+              <ul id="places-suggestions-list" class="places-list" role="listbox" aria-label="Location suggestions"></ul>
+            </div>
+
+            <div class="screen-footer-cta">
+              <button
+                id="confirm-locations-btn"
+                type="button"
+                class="btn btn-primary"
+                data-i18n="locations.confirmRoute"
+              >Continue</button>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 4 — ROUTE & VEHICLE SELECTION
+               ========================================================= -->
+          <section id="screen-route-vehicle" class="app-screen" aria-labelledby="rv-heading" hidden>
+            <div class="route-summary-bar">
+              <div class="route-summary-stops">
+                <p id="rv-route-summary" class="route-summary-title"></p>
+                <div class="route-metrics-inline tabular">
+                  <span id="rv-distance-val">— km</span>
+                  <span class="dot-sep" aria-hidden="true">·</span>
+                  <span id="rv-duration-val">— min</span>
+                </div>
+                <p id="rv-route-band-note" class="subtle-note tabular" hidden></p>
+              </div>
+              <button
+                id="rv-edit-locations-btn"
+                type="button"
+                class="btn-text-compact"
+                data-i18n="common.edit"
+              >Edit</button>
+            </div>
+
+            <!-- Fallback manual road distance input ONLY if route lookup is unavailable offline -->
+            <div id="rv-manual-distance-wrap" class="field-group surface-card-subtle" hidden>
+              <label for="rv-manual-distance-input" class="field-label" data-i18n="rv.manualDistanceLabel">
+                Enter road distance (km)
+              </label>
+              <div class="affix-input-wrap">
+                <input
+                  id="rv-manual-distance-input"
+                  type="text"
+                  inputmode="decimal"
+                  class="text-input tabular"
+                  placeholder="e.g. 6.2"
+                />
+                <span class="input-suffix">km</span>
+              </div>
+            </div>
+
+            <h1 id="rv-heading" class="section-heading" data-i18n="vehicle.heading">Choose vehicle type</h1>
+
+            <div class="vehicle-cards-stack" role="radiogroup" aria-labelledby="rv-heading">
+              <button
+                id="vehicle-card-auto"
+                type="button"
+                class="vehicle-card is-selected"
+                role="radio"
+                aria-checked="true"
+                data-vehicle="auto"
+              >
+                <span class="vehicle-icon-box" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 17V11a4 4 0 0 1 4-4h7l5 5v5H5Z" />
+                    <path d="M12 7v10" />
+                    <circle cx="8.5" cy="19.5" r="2.5" />
+                    <circle cx="19.5" cy="19.5" r="2.5" />
+                  </svg>
+                </span>
+                <span class="vehicle-card-body">
+                  <span class="vehicle-card-title" data-i18n="vehicle.auto">Auto-rickshaw</span>
+                  <span class="vehicle-card-sub" data-i18n="vehicle.autoDesc">Pune &amp; PCMC RTO meter tariff</span>
+                </span>
+                <span class="vehicle-radio-indicator" aria-hidden="true"></span>
+              </button>
+
+              <button
+                id="vehicle-card-cab"
+                type="button"
+                class="vehicle-card"
+                role="radio"
+                aria-checked="false"
+                data-vehicle="cab"
+              >
+                <span class="vehicle-icon-box" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 16l2-5.5A2 2 0 0 1 8.9 9h10.2a2 2 0 0 1 1.9 1.5L23 16" />
+                    <rect x="3.5" y="16" width="21" height="5" rx="2" />
+                    <circle cx="8" cy="21" r="2" />
+                    <circle cx="20" cy="21" r="2" />
+                  </svg>
+                </span>
+                <span class="vehicle-card-body">
+                  <span class="vehicle-card-title" data-i18n="vehicle.cab">Cab</span>
+                  <span class="vehicle-card-sub" data-i18n="vehicle.cabDesc">Upfront booked app fare check</span>
+                </span>
+                <span class="vehicle-radio-indicator" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="screen-footer-cta">
+              <button
+                id="view-expected-fare-btn"
+                type="button"
+                class="btn btn-primary"
+                data-i18n="vehicle.viewExpectedFare"
+              >View expected fare</button>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 5 — EXPECTED FARE
+               ========================================================= -->
+          <section id="screen-expected-fare" class="app-screen" aria-labelledby="ef-label" hidden>
+            <div class="fare-hero-card">
+              <span id="ef-label" class="eyebrow-label" data-i18n="expected.heading">Expected fare</span>
+              <p id="expected-fare-amount" class="fare-hero-value tabular">₹—</p>
+              <p id="ef-route-line" class="fare-route-line"></p>
+
+              <div class="meta-pills-row tabular">
+                <span id="ef-distance-chip" class="meta-chip">— km</span>
+                <span id="ef-duration-chip" class="meta-chip">— min</span>
+                <span id="ef-vehicle-chip" class="meta-chip">Auto-rickshaw</span>
+              </div>
+
+              <div class="tariff-source-row">
+                <span id="ef-tariff-source" data-i18n="expected.tariffSource">Pune &amp; PCMC RTO Notification</span>
+                <span class="dot-sep" aria-hidden="true">·</span>
+                <span id="ef-effective-date" class="tabular" data-i18n="expected.effectiveDate">Effective 1 Sep 2026</span>
+              </div>
+            </div>
+
+            <!-- Expandable Fare Breakdown -->
+            <details id="fare-breakdown-details" class="accordion-card">
+              <summary class="accordion-summary">
+                <span data-i18n="expected.viewBreakdown">View fare breakdown</span>
+                <svg class="accordion-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div class="accordion-body">
+                <dl id="ef-breakdown-list" class="kv-list tabular"></dl>
+                <p id="ef-detour-note" class="detour-allowance-note"></p>
+              </div>
+            </details>
+
+            <!-- Inline Adjustable Trip Conditions -->
+            <div class="conditions-card">
+              <h2 class="section-label" data-i18n="ef.tripConditions">Trip conditions</h2>
+
+              <div class="condition-row">
+                <div class="condition-label-group">
+                  <label for="condition-datetime-input" class="condition-title" data-i18n="ef.rideTime">Ride time</label>
+                  <button id="condition-now-btn" type="button" class="btn-text-compact" data-i18n="common.now">Now</button>
+                </div>
+                <input
+                  id="condition-datetime-input"
+                  type="datetime-local"
+                  class="text-input text-input-compact tabular"
+                />
+              </div>
+
+              <!-- Auto-Rickshaw Specific Conditions -->
+              <div id="auto-conditions-group" class="conditions-sub-stack">
+                <div class="condition-row">
+                  <span class="condition-title" id="zone-group-label" data-i18n="ef.municipalZone">Municipal zone</span>
+                  <div class="segmented-control" role="group" aria-labelledby="zone-group-label">
+                    <button
+                      id="zone-btn-urban"
+                      type="button"
+                      class="seg-btn is-active"
+                      data-zone="urban"
+                      aria-pressed="true"
+                      data-i18n="ef.zoneInside"
+                    >Inside city</button>
+                    <button
+                      id="zone-btn-rural"
+                      type="button"
+                      class="seg-btn"
+                      data-zone="rural"
+                      aria-pressed="false"
+                      data-i18n="ef.zoneOutside"
+                    >Outside limits</button>
+                  </div>
+                </div>
+
+                <div class="condition-row condition-row-inline">
+                  <div>
+                    <span class="condition-title" data-i18n="ef.luggage">Large luggage</span>
+                    <span class="condition-hint tabular" data-i18n="ef.luggageHint">60×40 cm+ (₹3 each)</span>
+                  </div>
+                  <div class="stepper-control" role="group" aria-label="Luggage count">
+                    <button id="luggage-dec-btn" type="button" class="stepper-icon-btn" aria-label="Remove luggage">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M5 12h14" />
+                      </svg>
+                    </button>
+                    <span id="luggage-count-val" class="stepper-value tabular" aria-live="polite">0</span>
+                    <button id="luggage-inc-btn" type="button" class="stepper-icon-btn" aria-label="Add luggage">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Cab Specific Conditions (NEVER applies auto tariffs) -->
+              <div id="cab-conditions-group" class="conditions-sub-stack" hidden>
+                <div class="field-group">
+                  <label for="cab-upfront-fare-input" class="condition-title" data-i18n="ef.cabUpfrontLabel">
+                    Upfront booked app fare (₹)
+                  </label>
+                  <div class="affix-input-wrap">
+                    <span class="input-prefix">₹</span>
+                    <input
+                      id="cab-upfront-fare-input"
+                      type="text"
+                      inputmode="decimal"
+                      class="text-input tabular"
+                      placeholder="Enter fare shown in booking app"
+                      data-i18n-placeholder="ef.cabUpfrontPlaceholder"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cta-stack">
+              <button
+                id="check-actual-fare-btn"
+                type="button"
+                class="btn btn-primary"
+                data-i18n="expected.checkActualFare"
+              >Check my actual fare</button>
+              <button
+                id="edit-journey-btn"
+                type="button"
+                class="btn btn-secondary"
+                data-i18n="expected.editJourney"
+              >Edit journey</button>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 6 — FARE VERIFICATION
+               ========================================================= -->
+          <section id="screen-verify-fare" class="app-screen" aria-labelledby="verify-heading" hidden>
+            <div class="screen-head-block">
+              <h1 id="verify-heading" class="screen-title" data-i18n="verify.heading">Check your actual fare</h1>
+              <p class="screen-subtitle" data-i18n="verify.subtitle">
+                Enter the amount requested by the driver. Meter and plate photos are optional.
+              </p>
+            </div>
+
+            <div class="form-stack">
+              <!-- Amount Demanded -->
+              <div class="field-group">
+                <label for="verify-demanded-input" class="field-label" data-i18n="verify.amountDemanded">
+                  Amount demanded by driver (₹)
+                </label>
+                <div class="affix-input-wrap">
+                  <span class="input-prefix">₹</span>
+                  <input
+                    id="verify-demanded-input"
+                    type="text"
+                    inputmode="decimal"
+                    class="text-input tabular"
+                    placeholder="e.g. 180"
+                  />
+                </div>
+                <p id="verify-demanded-error" class="field-error-msg" role="alert" hidden></p>
+              </div>
+
+              <!-- Auto-Rickshaw Meter Reading + Optional OCR -->
+              <div id="verify-auto-meter-section" class="evidence-card">
+                <div class="field-group">
+                  <div class="label-row-between">
+                    <label for="verify-meter-input" class="field-label" data-i18n="verify.meterReading">
+                      Meter reading (₹)
+                    </label>
+                    <span class="optional-pill" data-i18n="common.optional">Optional</span>
+                  </div>
+                  <div class="affix-input-wrap">
+                    <span class="input-prefix">₹</span>
+                    <input
+                      id="verify-meter-input"
+                      type="text"
+                      inputmode="decimal"
+                      class="text-input tabular"
+                      placeholder="Displayed meter fare"
+                      data-i18n-placeholder="verify.meterPlaceholder"
+                    />
+                  </div>
+                </div>
+
+                <input
+                  id="meter-photo-input"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  class="visually-hidden"
+                />
+                <button id="meter-scan-trigger-btn" type="button" class="scan-action-btn">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                    <circle cx="12" cy="13" r="3" />
+                  </svg>
+                  <span data-i18n="verify.scanMeter">Scan or upload meter photo</span>
+                </button>
+
+                <div id="meter-ocr-feedback" class="ocr-feedback-box" aria-live="polite" hidden>
+                  <div class="ocr-feedback-top">
+                    <img id="meter-ocr-thumb" class="ocr-thumb" alt="Uploaded meter preview" hidden />
+                    <div class="ocr-feedback-meta">
+                      <div class="ocr-pill-row">
+                        <span id="meter-ocr-confidence" class="status-pill"></span>
+                        <button id="meter-ocr-clear-btn" type="button" class="btn-text-compact" data-i18n="common.remove">
+                          Remove
+                        </button>
+                      </div>
+                      <p id="meter-ocr-note" class="ocr-note-text"></p>
+                      <p class="ocr-confirm-hint" data-i18n="verify.confirmExtracted">
+                        Confirm or edit extracted value
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Cab Upfront Booking + Optional Screenshot -->
+              <div id="verify-cab-booking-section" class="evidence-card" hidden>
+                <div class="field-group">
+                  <label for="verify-cab-booked-input" class="field-label" data-i18n="verify.cabBookedLabel">
+                    Upfront booked app fare (₹)
+                  </label>
+                  <div class="affix-input-wrap">
+                    <span class="input-prefix">₹</span>
+                    <input
+                      id="verify-cab-booked-input"
+                      type="text"
+                      inputmode="decimal"
+                      class="text-input tabular"
+                      placeholder="e.g. 420"
+                    />
+                  </div>
+                  <p id="verify-cab-booked-error" class="field-error-msg" role="alert" hidden></p>
+                </div>
+
+                <input
+                  id="cab-screenshot-input"
+                  type="file"
+                  accept="image/*"
+                  class="visually-hidden"
+                />
+                <button id="cab-screenshot-btn" type="button" class="scan-action-btn">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                    <circle cx="8.5" cy="8.5" r="1.5" />
+                    <path d="m21 15-5-5L5 21" />
+                  </svg>
+                  <span data-i18n="verify.cabScreenshot">Upload cab booking screenshot (optional)</span>
+                </button>
+
+                <div id="cab-ocr-feedback" class="ocr-feedback-box" aria-live="polite" hidden>
+                  <div class="ocr-pill-row">
+                    <span id="cab-ocr-confidence" class="status-pill"></span>
+                    <button id="cab-ocr-clear-btn" type="button" class="btn-text-compact" data-i18n="common.remove">
+                      Remove
+                    </button>
+                  </div>
+                  <p id="cab-ocr-note" class="ocr-note-text"></p>
+                  <p class="ocr-confirm-hint" data-i18n="verify.confirmExtracted">
+                    Confirm or edit extracted value
+                  </p>
+                </div>
+
+                <label class="checkbox-row" for="verify-cab-ac-checkbox">
+                  <input id="verify-cab-ac-checkbox" type="checkbox" />
+                  <span data-i18n="verify.cabAcExtra">Driver demanded extra cash for AC</span>
+                </label>
+              </div>
+
+              <!-- Vehicle Number Plate + Optional OCR -->
+              <div class="evidence-card">
+                <div class="field-group">
+                  <div class="label-row-between">
+                    <label for="verify-plate-input" class="field-label" data-i18n="verify.plateLabel">
+                      Vehicle number plate
+                    </label>
+                    <span class="optional-pill" data-i18n="common.optional">Optional</span>
+                  </div>
+                  <input
+                    id="verify-plate-input"
+                    type="text"
+                    class="text-input tabular uppercase-input"
+                    autocapitalize="characters"
+                    autocorrect="off"
+                    spellcheck="false"
+                    placeholder="MH-12-AB-1234"
+                  />
+                </div>
+
+                <input
+                  id="plate-photo-input"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  class="visually-hidden"
+                />
+                <button id="plate-scan-trigger-btn" type="button" class="scan-action-btn">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2" y="7" width="20" height="10" rx="2" />
+                    <path d="M6 12h.01M10 12h8" />
+                  </svg>
+                  <span data-i18n="verify.scanPlate">Scan vehicle number plate</span>
+                </button>
+
+                <div id="plate-ocr-feedback" class="ocr-feedback-box" aria-live="polite" hidden>
+                  <div class="ocr-feedback-top">
+                    <img id="plate-ocr-thumb" class="ocr-thumb" alt="Uploaded number plate preview" hidden />
+                    <div class="ocr-feedback-meta">
+                      <div class="ocr-pill-row">
+                        <span id="plate-ocr-confidence" class="status-pill"></span>
+                        <span id="plate-ocr-rto" class="status-pill status-pill-neutral" hidden></span>
+                        <button id="plate-ocr-clear-btn" type="button" class="btn-text-compact" data-i18n="common.remove">
+                          Remove
+                        </button>
+                      </div>
+                      <p id="plate-ocr-note" class="ocr-note-text"></p>
+                      <p class="ocr-confirm-hint" data-i18n="verify.confirmExtracted">
+                        Confirm or edit extracted value
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Optional Additional Charges -->
+              <div class="field-group">
+                <div class="label-row-between">
+                  <label for="verify-extra-charges-input" class="field-label" data-i18n="verify.additionalCharges">
+                    Additional receipted charges (₹)
+                  </label>
+                  <span class="optional-pill" data-i18n="common.optional">Optional</span>
+                </div>
+                <div class="affix-input-wrap">
+                  <span class="input-prefix">₹</span>
+                  <input
+                    id="verify-extra-charges-input"
+                    type="text"
+                    inputmode="decimal"
+                    class="text-input tabular"
+                    placeholder="0 (tolls or parking)"
+                    data-i18n-placeholder="verify.extraChargesPlaceholder"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="screen-footer-cta">
+              <button
+                id="run-verify-fare-btn"
+                type="button"
+                class="btn btn-primary"
+                data-i18n="verify.submit"
+              >Verify fare</button>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 7 — AI INVESTIGATION RESULT
+               ========================================================= -->
+          <section id="screen-result" class="app-screen" aria-labelledby="result-heading" hidden>
+            <div class="result-summary-card">
+              <div class="result-badge-row">
+                <span id="result-outcome-badge" class="outcome-badge">Fare appears consistent</span>
+              </div>
+              <h1 id="result-heading" class="visually-hidden" data-i18n="result.heading">Fare verification summary</h1>
+
+              <p id="result-route" class="subtle-note"></p><div class="result-figures-grid tabular">
+                <div class="result-figure-box">
+                  <span class="figure-caption" data-i18n="result.expectedFare">Expected fare</span>
+                  <strong id="res-expected-fare" class="figure-amount">₹—</strong>
+                </div>
+                <div class="result-figure-box">
+                  <span class="figure-caption" data-i18n="result.meterReading">Meter reading</span>
+                  <strong id="res-meter-reading" class="figure-amount">—</strong>
+                </div>
+                <div class="result-figure-box">
+                  <span class="figure-caption" data-i18n="result.amountDemanded">Amount demanded</span>
+                  <strong id="res-demanded-fare" class="figure-amount">₹—</strong>
+                </div>
+                <div class="result-figure-box">
+                  <span class="figure-caption" data-i18n="result.difference">Difference</span>
+                  <strong id="res-difference-val" class="figure-amount">—</strong>
+                </div>
+              </div>
+
+              <div class="result-detail-section">
+                <h2 class="section-label" data-i18n="result.explanation">Summary</h2>
+                <p id="result-explanation" class="body-copy"></p><p id="result-next-action" class="body-copy-strong"></p>
+<button id="read-result" class="btn btn-secondary" type="button">Listen</button>
+              </div>
+
+              <details class="more"><summary id="details-label">Trip details</summary><div class="result-detail-section">
+                <h2 class="section-label" data-i18n="result.evidenceUsed">Evidence used</h2>
+                <ul id="result-evidence-list" class="bullet-list"></ul>
+              </div>
+
+              <div id="result-missing-wrap" class="result-detail-section" hidden>
+                <h2 class="section-label" data-i18n="result.missingInfo">Missing information</h2>
+                <ul id="result-missing-list" class="bullet-list bullet-list-muted"></ul>
+              </div>
+
+              </details>
+            </div>
+
+            <p id="result-save-toast" class="notice-banner notice-banner-success" role="status" aria-live="polite" hidden></p>
+
+            <!-- Exactly Three Contextual Actions -->
+            <div id="result-actions-group" class="cta-stack">
+              <button
+                id="action-ask-ai-btn"
+                type="button"
+                class="btn btn-primary"
+                data-i18n="result.askAi"
+              >Ask MeterCheck AI</button>
+
+              <button
+                id="action-prepare-complaint-btn"
+                type="button"
+                class="btn btn-secondary"
+                data-i18n="result.prepareComplaint"
+              >Prepare a complaint</button>
+
+              <button
+                id="action-save-journey-btn"
+                type="button"
+                class="btn btn-ghost"
+                data-i18n="result.saveJourney"
+              >Save journey</button>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               SCREEN 8 — RTO COMPLAINT
+               ========================================================= -->
+          <section id="screen-complaint" class="app-screen" aria-labelledby="complaint-screen-title" hidden>
+            <div class="screen-head-block">
+              <span id="complaint-status-pill" class="status-pill status-pill-warning" data-i18n="complaint.draftStatus">
+                Draft prepared — not yet submitted
+              </span>
+              <h1 id="complaint-screen-title" class="screen-title" data-i18n="complaint.title">Pune RTO complaint draft</h1>
+              <p class="screen-subtitle" data-i18n="complaint.subtitle">
+                Review or edit the details below before opening WhatsApp. MeterCheck never submits reports automatically.
+              </p>
+            </div>
+
+            <dl id="complaint-summary-grid" class="complaint-meta-grid tabular"></dl>
+
+            <div class="field-group">
+              <label for="complaint-vehicle-input" class="field-label" data-i18n="verify.plateLabel">
+                Vehicle number plate
+              </label>
+              <input
+                id="complaint-vehicle-input"
+                type="text"
+                class="text-input tabular uppercase-input"
+                autocapitalize="characters"
+                autocorrect="off"
+                spellcheck="false"
+                placeholder="MH-12-AB-1234"
+              />
+            </div>
+
+            <div class="field-group">
+              <div class="label-row-between">
+                <label for="complaint-textarea" class="field-label" data-i18n="complaint.messageLabel">
+                  Editable complaint message
+                </label>
+                <button
+                  id="complaint-reset-btn"
+                  type="button"
+                  class="btn-text-compact"
+                  hidden
+                  data-i18n="complaint.resetDraft"
+                >Reset draft</button>
+              </div>
+              <textarea
+                id="complaint-textarea"
+                class="textarea-input"
+                rows="10"
+                spellcheck="true"
+              ></textarea>
+            </div>
+
+            <p id="complaint-feedback-msg" class="notice-banner" role="status" aria-live="polite" hidden></p>
+
+            <div class="cta-stack">
+              <a
+                id="complaint-whatsapp-link"
+                href="https://wa.me/918275330101"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-primary"
+                data-i18n="complaint.openWhatsapp"
+              >Open in WhatsApp (Pune RTO)</a>
+
+              <div class="cta-row-two">
+                <button
+                  id="complaint-copy-btn"
+                  type="button"
+                  class="btn btn-secondary"
+                  data-i18n="complaint.copyText"
+                >Copy text</button>
+
+                <button
+                  id="complaint-share-card-btn"
+                  type="button"
+                  class="btn btn-secondary"
+                  data-i18n="complaint.shareCard"
+                >Share evidence card</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               ACTIVITY TAB
+               ========================================================= -->
+          <section id="screen-activity" class="app-screen" aria-labelledby="activity-heading" hidden>
+            <div class="section-header-row">
+              <h1 id="activity-heading" class="screen-title" data-i18n="nav.activity">Activity</h1>
+              <button
+                id="activity-clear-all-btn"
+                type="button"
+                class="btn-text-compact text-danger"
+                hidden
+                data-i18n="activity.clearHistory"
+              >Clear history</button>
+            </div>
+
+            <div id="activity-optin-banner" class="surface-card-subtle" hidden>
+              <p class="body-copy" data-i18n="activity.optInNote">
+                Journey history is off by default. Enable saving in Profile or tap Save journey on any verification result.
+              </p>
+            </div>
+
+            <div id="activity-empty-state" class="empty-state-card">
+              <p class="empty-state-title" data-i18n="activity.emptyTitle">No saved journeys yet</p>
+              <p class="body-copy" data-i18n="activity.emptySub">
+                Verified journeys and prepared RTO complaint drafts you choose to save will appear here.
+              </p>
+              <button id="activity-start-btn" type="button" class="btn btn-secondary" data-i18n="activity.startCheck">
+                Check a fare
+              </button>
+            </div>
+
+            <div id="activity-journeys-section" class="stack-section" hidden>
+              <h2 class="section-label" data-i18n="activity.savedJourneys">Saved journeys</h2>
+              <ul id="activity-journeys-list" class="clean-list"></ul>
+            </div>
+
+            <div id="activity-complaints-section" class="stack-section" hidden>
+              <h2 class="section-label" data-i18n="activity.preparedComplaints">Prepared complaints</h2>
+              <ul id="activity-complaints-list" class="clean-list"></ul>
+            </div>
+          </section>
+
+          <!-- =========================================================
+               PROFILE TAB
+               ========================================================= -->
+          <section id="screen-profile" class="app-screen" aria-labelledby="profile-heading" hidden>
+            <h1 id="profile-heading" class="screen-title" data-i18n="nav.profile">Profile</h1>
+
+            <div class="surface-card form-stack">
+              <div class="field-group">
+                <label for="profile-name-input" class="field-label" data-i18n="welcome.nameLabel">
+                  Preferred name
+                </label>
+                <input
+                  id="profile-name-input"
+                  type="text"
+                  class="text-input"
+                  maxlength="48"
+                  placeholder="Your name (optional)"
+                  data-i18n-placeholder="welcome.namePlaceholder"
+                />
+              </div>
+
+              <div class="field-group">
+                <span class="field-label" id="profile-lang-label" data-i18n="welcome.languageLabel">
+                  Preferred language
+                </span>
+                <div class="lang-card-grid" role="group" aria-labelledby="profile-lang-label">
+                  <button type="button" class="choice-chip profile-lang-btn is-active" data-lang="en" aria-pressed="true">
+                    English
+                  </button>
+                  <button type="button" class="choice-chip profile-lang-btn" data-lang="hi" lang="hi" aria-pressed="false">
+                    हिंदी
+                  </button>
+                  <button type="button" class="choice-chip profile-lang-btn" data-lang="mr" lang="mr" aria-pressed="false">
+                    मराठी
+                  </button>
+                </div>
+              </div>
+
+              <div class="toggle-card">
+                <div class="toggle-copy">
+                  <label for="profile-optin-checkbox" class="condition-title" data-i18n="profile.historyOptIn">
+                    Save journey history
+                  </label>
+                  <p class="condition-hint" data-i18n="profile.historyOptInHint">
+                    Opt-in only. Stores route names and fares; photos, voice audio, and raw GPS coordinates are never stored.
+                  </p>
+                </div>
+                <input id="profile-optin-checkbox" type="checkbox" class="switch-checkbox" />
+              </div>
+
+              <button id="profile-save-btn" type="button" class="btn btn-primary" data-i18n="profile.saveBtn">
+                Save preferences
+              </button>
+              <p id="profile-save-status" class="subtle-note" role="status" aria-live="polite" hidden></p>
+            </div>
+
+            <div id="profile-install-wrap" class="surface-card" hidden>
+              <button id="profile-install-btn" type="button" class="btn btn-secondary" data-i18n="profile.installApp">
+                Install MeterCheck on home screen
+              </button>
+            </div>
+
+            <!-- Clean Collapsible Official Pune RTO 1 Sep 2026 Tariff Card Reference -->
+            <details id="profile-tariff-details" class="accordion-card">
+              <summary class="accordion-summary">
+                <span data-i18n="profile.tariffReference">Pune &amp; PCMC RTO 1 Sep 2026 Tariff Card</span>
+                <svg class="accordion-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </summary>
+              <div class="accordion-body">
+                <table class="clean-tariff-table">
+                  <tbody>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.firstKm">First 1.5 km</th>
+                      <td class="tabular">₹30</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.extraKm">Each additional km</th>
+                      <td class="tabular">₹20 / km</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.nightUrban">Night inside city (12 am–5 am)</th>
+                      <td class="tabular">+25%</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.nightRural">Night outside limits (11 pm–5 am)</th>
+                      <td class="tabular">+40%</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.luggage">Large luggage (60×40 cm+)</th>
+                      <td class="tabular">₹3 / piece</td>
+                    </tr>
+                    <tr>
+                      <th scope="row" data-i18n="tariff.cards">Temporary tariff cards</th>
+                      <td data-i18n="tariff.cardsVal">Valid until 28 Feb 2027</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Pune RTO WhatsApp Helpline</th>
+                      <td class="tabular">8275330101</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </section>
+        </main>
+
+        <!-- Bottom Navigation (Home, Activity, Profile) -->
+        <nav id="bottom-nav" class="bottom-nav" aria-label="Primary navigation" hidden>
+          <button
+            id="nav-tab-home"
+            type="button"
+            class="bottom-nav-item is-active"
+            data-tab="home"
+            aria-current="page"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+              <polyline points="9 22 9 12 15 12 15 22" />
+            </svg>
+            <span data-i18n="nav.home">Home</span>
+          </button>
+
+          <button
+            id="nav-tab-activity"
+            type="button"
+            class="bottom-nav-item"
+            data-tab="activity"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" />
+              <line x1="16" y1="13" x2="8" y2="13" />
+              <line x1="16" y1="17" x2="8" y2="17" />
+            </svg>
+            <span data-i18n="nav.activity">Activity</span>
+          </button>
+
+          <button
+            id="nav-tab-profile"
+            type="button"
+            class="bottom-nav-item"
+            data-tab="profile"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span data-i18n="nav.profile">Profile</span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         DEDICATED VOICE MODE OVERLAY
+         ========================================================= -->
+    <div
+      id="voice-overlay"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="voice-overlay-title"
+      hidden
+    >
+      <div class="voice-sheet">
+        <div class="overlay-topbar">
+          <div>
+            <h2 id="voice-overlay-title" class="overlay-title" data-i18n="voice.overlayTitle">MeterCheck Voice</h2>
+            <span id="voice-state-pill" class="status-pill status-pill-neutral" role="status" aria-live="polite">
+              Idle
+            </span>
+          </div>
+          <button id="voice-close-btn" type="button" class="icon-btn" aria-label="Close voice mode">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="lang-pill-group voice-lang-row" role="group" aria-label="Spoken language">
+          <button type="button" class="lang-pill-btn voice-lang-btn is-active" data-lang="en" aria-pressed="true">
+            English
+          </button>
+          <button type="button" class="lang-pill-btn voice-lang-btn" data-lang="hi" lang="hi" aria-pressed="false">
+            हिंदी
+          </button>
+          <button type="button" class="lang-pill-btn voice-lang-btn" data-lang="mr" lang="mr" aria-pressed="false">
+            मराठी
+          </button>
+        </div>
+
+        <!-- Minimal 12-Bar Real-Audio-Driven Waveform -->
+        <div id="voice-waveform" class="voice-waveform" aria-hidden="true">
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+          <span class="voice-bar"></span>
+        </div>
+
+        <!-- Live Transcript & Reply Area -->
+        <div id="voice-transcript-box" class="voice-transcript-box" aria-live="polite">
+          <p id="voice-user-transcript" class="voice-transcript-user" data-i18n="voice.promptHint">
+            Tap the microphone and describe your route or driver quote in English, हिंदी, or मराठी.
+          </p>
+          <p id="voice-assistant-reply" aria-live="polite" class="voice-transcript-reply" hidden></p>
+          <p id="voice-error-msg" class="field-error-msg" role="alert" hidden></p>
+        </div>
+
+        <!-- Extracted Journey Preview -->
+        <div id="voice-extracted-card" class="surface-card-subtle voice-extracted-card" hidden>
+          <span class="eyebrow-label" data-i18n="voice.detectedDetails">Detected journey details</span>
+          <p id="voice-extracted-summary" class="body-copy tabular"></p>
+        </div>
+
+        <!-- Primary Voice Controls -->
+        <div class="voice-controls-bar">
+          <button id="voice-mute-btn" type="button" class="btn btn-secondary btn-compact" aria-pressed="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            </svg>
+            <span id="voice-mute-label" data-i18n="voice.mute">Mute</span>
+          </button>
+
+          <button id="voice-primary-mic-btn" type="button" class="btn btn-primary voice-mic-cta">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+            <span id="voice-primary-mic-label" data-i18n="voice.startListening">Tap to speak</span>
+          </button>
+
+          <button id="voice-stop-action-btn" type="button" class="btn btn-secondary btn-compact" data-i18n="voice.stop">
+            Stop
+          </button>
+
+          <button id="voice-retry-btn" type="button" class="btn btn-secondary btn-compact" hidden data-i18n="voice.retry">
+            Retry
+          </button>
+        </div>
+
+        <!-- Switch to Text Input Bar -->
+        <div class="voice-text-fallback">
+          <button id="voice-switch-text-btn" type="button" class="btn-text-compact" data-i18n="voice.switchToText">
+            Switch to text
+          </button>
+          <form id="voice-text-form" class="inline-chat-form" hidden>
+            <label for="voice-text-input" class="visually-hidden">Type your journey details</label>
+            <input
+              id="voice-text-input"
+              type="text"
+              class="text-input"
+              autocomplete="off"
+              placeholder="e.g. Swargate to Kothrud auto asking 180"
+              data-i18n-placeholder="voice.textPlaceholder"
+            />
+            <button id="voice-text-send-btn" type="button" class="btn btn-primary btn-compact" data-i18n="common.send">
+              Send
+            </button>
+          </form>
+        </div>
+
+        <button
+          id="voice-confirm-journey-btn"
+          type="button"
+          class="btn btn-primary"
+          hidden
+          data-i18n="voice.confirmDetails"
+        >Confirm journey details</button>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MULTI-TURN AI CHAT DRAWER ("Ask MeterCheck AI")
+         ========================================================= -->
+    <div
+      id="ai-chat-drawer"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ai-drawer-title"
+      hidden
+    >
+      <div class="chat-drawer-sheet">
+        <div class="overlay-topbar">
+          <h2 id="ai-drawer-title" class="overlay-title" data-i18n="result.askAi">Ask MeterCheck AI</h2>
+          <div class="topbar-right"><button class="mode" aria-label="Switch theme" type="button">☾</button>
+            <button id="ai-drawer-undo-btn" type="button" class="btn-text-compact" hidden data-i18n="common.undo">
+              Undo
+            </button>
+            <button id="ai-drawer-close-btn" type="button" class="icon-btn" aria-label="Close AI chat">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="ai-chat-messages" class="chat-messages-list" aria-live="polite"></div>
+
+        <form id="ai-chat-form" class="inline-chat-form">
+          <label for="ai-chat-input" class="visually-hidden">Ask a follow-up question</label>
+          <input
+            id="ai-chat-input"
+            type="text"
+            class="text-input"
+            autocomplete="off"
+            placeholder="Ask about rules or adjust journey details..."
+            data-i18n-placeholder="chat.placeholder"
+          />
+          <button id="ai-chat-send-btn" type="submit" class="btn btn-primary btn-compact" data-i18n="common.send">
+            Send
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         CLEAN CONFIRMATION DIALOG (Demo Overwrite / Privacy Opt-In / Clear History)
+         ========================================================= -->
+    <div
+      id="confirm-dialog"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-dialog-title"
+      hidden
+    >
+      <div class="confirm-dialog-card">
+        <h2 id="confirm-dialog-title" class="section-heading"></h2>
+        <p id="confirm-dialog-body" class="body-copy"></p>
+        <div class="cta-row-two">
+          <button id="confirm-dialog-cancel" type="button" class="btn btn-secondary" data-i18n="common.cancel">
+            Cancel
+          </button>
+          <button id="confirm-dialog-accept" type="button" class="btn btn-primary" data-i18n="common.confirm">
+            Confirm
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/landing.js"></script></body>
+</html>

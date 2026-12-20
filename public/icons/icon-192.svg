@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none" role="img" aria-label="MeterCheck AI App Icon">
+  <rect width="192" height="192" rx="40" fill="#18181b"/>
+  <!-- Maskable safe-zone auto-rickshaw roof stripe -->
+  <g clip-path="url(#roof-clip-192)">
+    <rect x="34" y="30" width="124" height="12" rx="6" fill="#f59e0b"/>
+    <path d="M46 30L38 42H52L60 30H46ZM78 30L70 42H84L92 30H78ZM110 30L102 42H116L124 30H110ZM142 30L134 42H148L156 30H142Z" fill="#18181b"/>
+  </g>
+  <defs>
+    <clipPath id="roof-clip-192">
+      <rect x="34" y="30" width="124" height="12" rx="6"/>
+    </clipPath>
+  </defs>
+  <!-- Digital fare meter bezel -->
+  <rect x="30" y="50" width="132" height="86" rx="18" fill="#27272a" stroke="#f59e0b" stroke-width="6"/>
+  <rect x="42" y="62" width="108" height="48" rx="9" fill="#111315" stroke="#3f3f46" stroke-width="2"/>
+  <circle cx="54" cy="74" r="4" fill="#22c55e"/>
+  <text x="64" y="77" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="10" letter-spacing="0.8" fill="#a1a1aa">PUNE RTO</text>
+  <text x="96" y="102" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-weight="800" font-size="30" fill="#fbbf24">₹30</text>
+  <!-- Meter control pills -->
+  <rect x="46" y="118" width="28" height="8" rx="4" fill="#f59e0b"/>
+  <rect x="82" y="118" width="28" height="8" rx="4" fill="#52525b"/>
+  <rect x="118" y="118" width="28" height="8" rx="4" fill="#22c55e"/>
+  <!-- Base bumper bar -->
+  <rect x="52" y="148" width="88" height="14" rx="7" fill="#f59e0b"/>
+  <text x="96" y="158" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="9" letter-spacing="1.1" fill="#18181b">METERCHECK</text>
+</svg>

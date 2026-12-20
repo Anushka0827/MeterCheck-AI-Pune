@@ -1,0 +1,76 @@
+{
+  "id": "/",
+  "name": "MeterCheck AI — Pune Auto & Cab Fare Verifier",
+  "short_name": "MeterCheck",
+  "description": "Verify Pune & PCMC 1 Sep 2026 auto-rickshaw tariffs offline, track live GPS ride distance, scan meters & number plates, and share stamped RTO WhatsApp evidence.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#111315",
+  "theme_color": "#f59e0b",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "categories": ["travel", "navigation", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "64x64 128x128",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Test a Ride Fare",
+      "short_name": "Test Ride",
+      "description": "Verify Pune auto or cab fare instantly",
+      "url": "/#ride-tester",
+      "icons": [
+        {
+          "src": "/icons/icon-192.svg",
+          "sizes": "192x192",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "RTO WhatsApp Complaint",
+      "short_name": "Complaint",
+      "description": "Draft & share stamped Pune RTO evidence",
+      "url": "/#complaint-heading",
+      "icons": [
+        {
+          "src": "/icons/icon-192.svg",
+          "sizes": "192x192",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "1 Sep 2026 Tariff Card",
+      "short_name": "Tariff Card",
+      "description": "Official Pune & PCMC auto-rickshaw fare rates",
+      "url": "/#tariff-card",
+      "icons": [
+        {
+          "src": "/icons/icon-192.svg",
+          "sizes": "192x192",
+          "type": "image/svg+xml"
+        }
+      ]
+    }
+  ]
+}

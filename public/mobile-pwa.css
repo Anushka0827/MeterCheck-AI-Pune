@@ -1,0 +1,93 @@
+/**
+ * @file public/mobile-pwa.css
+ * @description Mobile PWA ergonomics, safe-area insets, coarse-pointer touch targets,
+ * and standalone installed-mode rules for MeterCheck.
+ * Preserves monochrome #FFFFFF / #F5F5F5 / #111111 consumer design tokens.
+ */
+
+:root {
+  --pwa-surface: light-dark(#FFFFFF, #FFFFFF);
+  --pwa-subtle: light-dark(#F5F5F5, #F5F5F5);
+  --pwa-ink: light-dark(#111111, #111111);
+  --pwa-border: light-dark(#E5E7EB, #E5E7EB);
+}
+
+/* Safe-area inset support for notched iOS & gesture-navigation Android devices */
+.app-topbar {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.bottom-nav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Touch ergonomics: >= 48px minimum hit targets on coarse pointers */
+.pwa-btn,
+.choice-chip,
+.scan-action-btn {
+  min-height: 48px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .choice-chip,
+  .vehicle-card,
+  .search-trigger-bar,
+  .place-item-btn,
+  .bottom-nav-item,
+  input[type="text"],
+  input[type="datetime-local"] {
+    min-height: 48px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Prevent horizontal overflow on compact 360px mobile screens */
+@media (max-width: 390px) {
+  .app-screen {
+    padding-inline: 14px;
+  }
+
+  .fare-hero-value {
+    font-size: 2.35rem;
+  }
+
+  .result-figures-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+}
+
+/* Standalone Installed App Mode Polish (iOS Home Screen & Android WebAPK) */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+    -webkit-user-select: none;
+    user-select: none;
+    background-color: var(--pwa-surface);
+  }
+
+  input,
+  textarea,
+  .result-summary-card,
+  .clean-tariff-table {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  #profile-install-wrap {
+    display: none !important;
+  }
+
+  .app-screen {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+}
