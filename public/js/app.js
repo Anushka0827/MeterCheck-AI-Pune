@@ -3089,6 +3089,11 @@ async function initApp() {
               els.voiceAssistantReply.textContent = replyText;
               els.voiceAssistantReply.hidden = false;
             }
+            if (['decline', 'clarify'].includes(data.intent?.action)) {
+              els.voiceExtractedCard.hidden = true;
+              els.voiceConfirmJourneyBtn.hidden = true;
+              return;
+            }
             applyAgentOrVoicePayloadToJourney(data);
             renderVoiceExtractedCard();
           },
@@ -3267,7 +3272,9 @@ async function initApp() {
         return;
       }
 
-      applyAgentOrVoicePayloadToJourney(data);
+      if (!['decline', 'clarify'].includes(data.intent?.action)) {
+        applyAgentOrVoicePayloadToJourney(data);
+      }
       const reply = data.reply || data.summary || 'Updated journey details.';
       appendChatBubble('assistant', reply);
     } catch {

@@ -5,7 +5,7 @@
  * never caching passenger photos, voice audio, POST requests, or AI/OCR API responses.
  */
 
-const CACHE_NAME = 'metercheck-pwa-v3';
+const CACHE_NAME = 'metercheck-pwa-v4';
 
 const PRECACHE_URLS = [
   '/',

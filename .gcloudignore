@@ -16,3 +16,6 @@ npm-debug.log*
 # OS & platform artifacts
 .DS_Store
 .vercel
+
+# GitHub Pages media
+docs
